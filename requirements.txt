@@ -1,0 +1,5 @@
+PySide6-Essentials>=6.8
+numpy>=2.0
+lz4>=4.3
+pyinstaller>=6.10
+pytest>=8.0
