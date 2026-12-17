@@ -4,6 +4,7 @@ from __future__ import annotations
 import collections
 import math
 import os
+import zlib
 
 import numpy as np
 from PySide6.QtCore import QObject, QPointF, QRect, QRectF, Qt, QTimer, Signal
@@ -23,6 +24,7 @@ MODES = {
     "age": "Last updated",
 }
 FULL_CACHE = 96          # full-resolution region images kept in memory
+PACKED_CACHE = 256       # compressed copies of evicted ones (~100-250 KB each): unpacking beats re-rendering
 THUMB = 128              # thumbnail size per region (pixels)
 
 
@@ -31,7 +33,7 @@ class _Bridge(QObject):
 
 
 class Tile:
-    __slots__ = ("meta", "full", "thumb", "terrain_y", "errors", "meta_images")
+    __slots__ = ("meta", "full", "thumb", "terrain_y", "errors", "meta_images", "packed")
 
     def __init__(self):
         self.meta: render.RegionRender | None = None
@@ -40,6 +42,7 @@ class Tile:
         self.terrain_y = "unset"
         self.errors: list = []
         self.meta_images: dict[str, QImage] = {}
+        self.packed: bytes | None = None   # zlib of the full image after it left the cache
 
 
 def _heat_colors(values: np.ndarray, present: np.ndarray) -> np.ndarray:
@@ -58,7 +61,8 @@ def _heat_colors(values: np.ndarray, present: np.ndarray) -> np.ndarray:
 _STATUS_COLORS = {-1: (130, 130, 140)}
 for name, col in [("minecraft:empty", (120, 40, 50)), ("minecraft:structure_starts", (150, 50, 60)),
                   ("minecraft:structure_references", (160, 60, 60)), ("minecraft:biomes", (170, 75, 60)),
-                  ("minecraft:noise", (190, 95, 55)), ("minecraft:surface", (205, 120, 55)),
+                  ("minecraft:noise_biomes", (175, 80, 58)), ("minecraft:noise", (190, 95, 55)),
+                  ("minecraft:terrain", (198, 108, 55)), ("minecraft:surface", (205, 120, 55)),
                   ("minecraft:carvers", (215, 145, 55)), ("minecraft:features", (220, 175, 60)),
                   ("minecraft:initialize_light", (210, 195, 70)), ("minecraft:light", (200, 205, 80)),
                   ("minecraft:spawn", (170, 205, 90)), ("minecraft:full", (80, 185, 110))]:
@@ -116,6 +120,7 @@ class MapCanvas(QWidget):
         self.paths: dict[tuple[int, int], str] = {}
         self.tiles: dict[tuple[int, int], Tile] = {}
         self._full_lru: collections.OrderedDict = collections.OrderedDict()
+        self._packed_lru: collections.OrderedDict = collections.OrderedDict()
         self.scale = 0.5
         self.cx = 0.0
         self.cz = 0.0
@@ -149,6 +154,7 @@ class MapCanvas(QWidget):
         self.dim = dim
         self.tiles.clear()
         self._full_lru.clear()
+        self._packed_lru.clear()
         self._sel_cache.clear()
         self._prev_cache.clear()
         self.selection.clear()
@@ -178,6 +184,7 @@ class MapCanvas(QWidget):
         for k in keys:
             self.tiles.pop(k, None)
             self._full_lru.pop(k, None)
+            self._packed_lru.pop(k, None)
             f = self._inflight.pop(k, None)
             if f:
                 f.cancel()
@@ -201,8 +208,10 @@ class MapCanvas(QWidget):
             return
         self.y_limit = y
         self._full_lru.clear()
+        self._packed_lru.clear()
         for k, t in self.tiles.items():
             t.full = None
+            t.packed = None
             t.thumb = None
             t.terrain_y = "unset"
             if k in self.paths:
@@ -388,6 +397,8 @@ class MapCanvas(QWidget):
             t.terrain_y = job[1]
             img = self._terrain_image(res)
             t.full = img
+            t.packed = None
+            self._packed_lru.pop(key, None)
             t.thumb = img.scaled(THUMB, THUMB, Qt.AspectRatioMode.IgnoreAspectRatio,
                                  Qt.TransformationMode.SmoothTransformation)
             self._touch_full(key)
@@ -407,6 +418,15 @@ class MapCanvas(QWidget):
             old, _ = self._full_lru.popitem(last=False)
             t = self.tiles.get(old)
             if t is not None:
+                if t.full is not None and t.terrain_y == self.y_limit:
+                    if t.packed is None:  # still valid if it was unpacked from here
+                        t.packed = zlib.compress(bytes(t.full.constBits()), 1)
+                    self._packed_lru[old] = True
+                    self._packed_lru.move_to_end(old)
+                    while len(self._packed_lru) > PACKED_CACHE:
+                        gone = self.tiles.get(self._packed_lru.popitem(last=False)[0])
+                        if gone is not None:
+                            gone.packed = None
                 t.full = None
 
     def _terrain_image(self, res: render.RegionRender) -> QImage:
@@ -476,7 +496,11 @@ class MapCanvas(QWidget):
                     p.fillRect(target, QColor(th.surface2))
                     continue
                 if self.mode == "terrain" and (t.full is not None or t.thumb is not None):
-                    if self.scale >= 0.4 and t.full is None and key in self.paths and t.terrain_y == self.y_limit:
+                    if self.scale >= 0.4 and t.full is None and t.packed is not None:
+                        t.full = QImage(zlib.decompress(t.packed), 512, 512, 2048,
+                                        QImage.Format.Format_RGBA8888).copy()
+                        self._packed_lru.move_to_end(key)
+                    elif self.scale >= 0.4 and t.full is None and key in self.paths and t.terrain_y == self.y_limit:
                         self._queue.add(key)
                         self.tiles[key].terrain_y = "unset"
                         self._pump_timer.start()

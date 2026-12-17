@@ -268,10 +268,10 @@ class RegionFile:
         except (zlib.error, ValueError, IndexError, RuntimeError) as exc:
             raise ChunkError(f"chunk data is corrupt ({exc})") from exc
 
-    def read_chunk(self, index: int) -> nbt.Compound:
+    def read_chunk(self, index: int, skip: frozenset | None = None) -> nbt.Compound:
         raw = self.read_chunk_bytes(index)
         try:
-            _name, tag, _ = nbt.read_named_tag(raw)
+            _name, tag, _ = nbt.read_named_tag(raw, skip=skip)
         except nbt.NBTError as exc:
             raise ChunkError(f"chunk NBT is corrupt ({exc})") from exc
         if tag.tag_id != nbt.TAG_COMPOUND:

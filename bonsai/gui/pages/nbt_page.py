@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QHBoxLayout, QMes
                                QSplitter, QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ...core import region
-from ...core.world import STORAGE_LABELS
+from ...core.world import STORAGE_LABELS, file_problem
 from .. import icons, theme
 from ..nbt_editor import ChunkDocument, FileDocument, NbtEditor
 from ..widgets import FormDialog, button, error, label, tool_button
@@ -187,6 +187,11 @@ class NbtPage(QWidget):
         self._update_empty()
 
     def open_path(self, path: str) -> None:
+        if not self._in_world(path):  # files of the open world were checked with the world
+            problem = file_problem(path)
+            if problem:
+                error(self, "Unsupported Minecraft version", f"{os.path.basename(path)} can't be opened. {problem}")
+                return
         if path.lower().endswith(".mca"):
             if path not in self.extra_files and not self._in_world(path):
                 self.extra_files.append(path)

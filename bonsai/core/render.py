@@ -173,7 +173,10 @@ def render_chunk(chunk, table: ColorTable, y_limit: int | None = None,
             if cols is None:
                 return np.array([_rgb(c) for c in (0x91BD59, 0x77AB2F, 0x3F76E4)], dtype=np.float32)[None].repeat(
                     len(zz), 0)
-            cell = (local_y >> 2) * 16 + (zz >> 2) * 4 + (xx >> 2)
+            if len(bidx) == 4096:  # 26.4+: one biome per block
+                cell = local_y * 256 + zz * 16 + xx
+            else:
+                cell = (local_y >> 2) * 16 + (zz >> 2) * 4 + (xx >> 2)
             return cols[bidx[cell]]  # (n, 3 tints, 3 rgb)
 
         def colour(local_y, zz, xx):
@@ -279,6 +282,15 @@ def summarize_region(path: str) -> RegionRender:
     return out
 
 
+# Chunk data the map never looks at; skipping it is most of the render time saved.
+RENDER_SKIP = frozenset({
+    "entities", "Entities", "block_entities", "TileEntities", "Heightmaps", "structures", "Structures",
+    "PostProcessing", "Lights", "LiquidsToBeTicked", "ToBeTicked", "block_ticks", "fluid_ticks", "TileTicks",
+    "LiquidTicks", "CarvingMasks", "BlockLight", "SkyLight", "blending_data", "UpgradeData",
+    "below_zero_retrogen", "Properties", "properties",  # renderer colours by block name only
+})
+
+
 def render_region(path: str, y_limit: int | None = None, shade: bool = True) -> RegionRender:
     """Full terrain render of one region file plus its chunk metadata."""
     table = color_table()
@@ -293,7 +305,7 @@ def render_region(path: str, y_limit: int | None = None, shade: bool = True) -> 
         z, x = divmod(i, 32)
         out.present[z, x] = True
         try:
-            c = reg.read_chunk(i)
+            c = reg.read_chunk(i, RENDER_SKIP)
         except (region.ChunkError, nbt.NBTError) as exc:
             out.error[z, x] = True
             out.errors.append((i, str(exc)))
@@ -301,7 +313,7 @@ def render_region(path: str, y_limit: int | None = None, shade: bool = True) -> 
         meta = c.get("Level") if "Level" in c and c["Level"].tag_id == nbt.TAG_COMPOUND else c
         out.inhabited[z, x] = int(meta.get("InhabitedTime", 0))
         out.last_update[z, x] = int(meta.get("LastUpdate", 0))
-        out.status[z, x] = chunkmod.status_code(str(meta["Status"]) if "Status" in meta else None)
+        out.status[z, x] = chunkmod.status_code(chunkmod.chunk_status(meta))
         out.data_version[z, x] = int(c.get("DataVersion", 0))
         try:
             res = render_chunk(c, table, y_limit, cache)

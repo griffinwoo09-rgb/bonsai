@@ -4,6 +4,7 @@ from __future__ import annotations
 import atexit
 import concurrent.futures as cf
 import os
+import threading
 import time
 import traceback
 from typing import Any, Callable
@@ -146,6 +147,52 @@ def run_task(fn: Callable[..., Any], *args, on_done: Callable | None = None, on_
 # --------------------------------------------------------------------------
 
 _POOL: cf.Executor | None = None
+_LOCK = threading.Lock()
+_BUSY = 0
+_IDLE_TIMER: threading.Timer | None = None
+IDLE_SECONDS = 60   # idle workers hold ~35 MB each; close them after this long with nothing to do
+
+
+class _IdlePool(cf.ProcessPoolExecutor):
+    """Process pool that shuts itself down once it has been idle for IDLE_SECONDS."""
+
+    def submit(self, *args, **kwargs):
+        _busy(+1)
+        try:
+            fut = super().submit(*args, **kwargs)
+        except BaseException:
+            _busy(-1)
+            raise
+        fut.add_done_callback(lambda _f: _busy(-1))
+        return fut
+
+
+def _busy(delta: int) -> None:
+    global _BUSY
+    with _LOCK:
+        _BUSY += delta
+        _restart_idle_timer()
+
+
+def _restart_idle_timer() -> None:
+    """Call with _LOCK held."""
+    global _IDLE_TIMER
+    if _IDLE_TIMER is not None:
+        _IDLE_TIMER.cancel()
+        _IDLE_TIMER = None
+    if _BUSY == 0 and isinstance(_POOL, _IdlePool):
+        _IDLE_TIMER = threading.Timer(IDLE_SECONDS, _close_if_idle)
+        _IDLE_TIMER.daemon = True
+        _IDLE_TIMER.start()
+
+
+def _close_if_idle() -> None:
+    global _POOL
+    with _LOCK:
+        if _BUSY:
+            return
+        pool, _POOL = _POOL, None
+    _stop(pool)
 
 
 def worker_count() -> int:
@@ -154,11 +201,18 @@ def worker_count() -> int:
 
 def process_pool() -> cf.Executor:
     global _POOL
+    with _LOCK:
+        pool = _get_pool()
+        _restart_idle_timer()  # the caller is about to submit: don't close under it
+        return pool
+
+
+def _get_pool() -> cf.Executor:
+    global _POOL
     if _POOL is None:
         try:
             from ..core.workers import watch_parent
-            _POOL = cf.ProcessPoolExecutor(max_workers=worker_count(), initializer=watch_parent,
-                                           initargs=(os.getpid(),))
+            _POOL = _IdlePool(max_workers=worker_count(), initializer=watch_parent, initargs=(os.getpid(),))
         except (OSError, NotImplementedError):
             _POOL = cf.ThreadPoolExecutor(max_workers=worker_count())
     return _POOL
@@ -178,9 +232,15 @@ def pool_map(fn: Callable, *iterables):
 
 def shutdown_pool() -> None:
     global _POOL
-    if _POOL is not None:
-        procs = list(getattr(_POOL, "_processes", {}).values()) if isinstance(_POOL, cf.ProcessPoolExecutor) else []
-        _POOL.shutdown(wait=False, cancel_futures=True)
+    with _LOCK:
+        pool, _POOL = _POOL, None
+    _stop(pool)
+
+
+def _stop(pool: cf.Executor | None) -> None:
+    if pool is not None:
+        procs = list(getattr(pool, "_processes", {}).values()) if isinstance(pool, cf.ProcessPoolExecutor) else []
+        pool.shutdown(wait=False, cancel_futures=True)
         for p in procs:  # don't leave idle workers behind
             try:
                 p.terminate()
@@ -191,7 +251,6 @@ def shutdown_pool() -> None:
                 p.join(timeout=2)
             except Exception:
                 pass
-        _POOL = None
 
 
 atexit.register(shutdown_pool)

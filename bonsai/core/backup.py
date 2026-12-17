@@ -137,7 +137,10 @@ def read_meta(zip_path: str) -> dict:
 
 
 def list_backups(world_path: str, root: str | None = None) -> list[BackupInfo]:
-    base = world_backup_dir(world_path, root)
+    return _list_dir(world_backup_dir(world_path, root))
+
+
+def _list_dir(base: str) -> list[BackupInfo]:
     out: list[BackupInfo] = []
     if not os.path.isdir(base):
         return out
@@ -152,18 +155,35 @@ def list_backups(world_path: str, root: str | None = None) -> list[BackupInfo]:
     return out
 
 
-def prune_auto_backups(world_path: str, keep: int, root: str | None = None) -> int:
-    """Delete the oldest automatic backups beyond ``keep`` (0 = keep all).  Manual ones are never removed."""
-    if keep <= 0:
+def expire_auto_backups(world_path: str, days: int, root: str | None = None, now: float | None = None) -> int:
+    """Delete automatic backups of one world older than ``days`` (0 = never).
+
+    Manual backups are never removed, and neither is the newest backup of the world,
+    so a world left alone for months still has one to go back to."""
+    return _expire_dir(world_backup_dir(world_path, root), days, now)
+
+
+def expire_all_auto_backups(days: int, root: str | None = None, now: float | None = None) -> int:
+    """Run :func:`expire_auto_backups` over every world folder under the backup root."""
+    root = root or default_backup_root()
+    if days <= 0 or not os.path.isdir(root):
         return 0
-    autos = [b for b in list_backups(world_path, root) if b.auto]
+    return sum(_expire_dir(os.path.join(root, d), days, now) for d in os.listdir(root)
+               if os.path.isdir(os.path.join(root, d)))
+
+
+def _expire_dir(base: str, days: int, now: float | None) -> int:
+    if days <= 0:
+        return 0
+    cutoff = (time.time() if now is None else now) - days * 86400
     removed = 0
-    for b in autos[keep:]:
-        try:
-            os.remove(b.path)
-            removed += 1
-        except OSError:
-            pass
+    for b in _list_dir(base)[1:]:  # newest first; the newest is always kept
+        if b.auto and b.created < cutoff:
+            try:
+                os.remove(b.path)
+                removed += 1
+            except OSError:
+                pass
     return removed
 
 

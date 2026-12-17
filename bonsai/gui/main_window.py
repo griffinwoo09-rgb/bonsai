@@ -5,11 +5,12 @@ import os
 
 from PySide6.QtCore import QByteArray, QRect, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QKeySequence
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar,
-                               QPushButton, QSplitter, QStatusBar, QTabWidget, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar,
+                               QPushButton, QSplitter, QStackedWidget, QStatusBar, QTabWidget, QVBoxLayout,
+                               QWidget)
 
 from .. import APP_NAME, __version__
-from ..core.world import looks_like_world
+from ..core.world import SUPPORTED_RANGE, UnsupportedVersion, looks_like_world
 from . import icons, theme
 from .state import AppState
 from .widgets import confirm, error
@@ -39,9 +40,12 @@ class MainWindow(QMainWindow):
         for key, title in TABS:
             self.tabs.addTab(self.pages[key], title)
         self.tabs.currentChanged.connect(self._tab_changed)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self._welcome())
+        self.stack.addWidget(self.tabs)
         self.split = QSplitter(Qt.Orientation.Horizontal)
         self.split.addWidget(self.worlds)
-        self.split.addWidget(self.tabs)
+        self.split.addWidget(self.stack)
         self.split.setStretchFactor(0, 0)
         self.split.setStretchFactor(1, 1)
         self.split.setCollapsible(1, False)
@@ -59,6 +63,39 @@ class MainWindow(QMainWindow):
         self._world_changed(None)
         self._place_window()
         QTimer.singleShot(0, self.worlds.refresh)
+        QTimer.singleShot(2000, self._expire_backups)
+
+    def _expire_backups(self) -> None:
+        """Delete expired automatic backups of every world, in the background."""
+        from ..core import backup
+        from .util import run_task
+        days, root = self.state.backup_days, self.state.backup_root
+        run_task(lambda _ctx: backup.expire_all_auto_backups(days, root),
+                 on_done=lambda n: n and self.state.world_modified.emit("backups"))
+
+    def _welcome(self) -> QWidget:
+        """Shown while no world is open."""
+        from .widgets import button, label
+        w = QWidget()
+        w.setObjectName("Page")
+        lay = QVBoxLayout(w)
+        lay.addStretch(2)
+        logo = QLabel()
+        logo.setPixmap(icons.logo_icon().pixmap(64, 64))
+        lay.addWidget(logo, 0, Qt.AlignmentFlag.AlignHCenter)
+        title = label(f"Welcome to {APP_NAME}")
+        title.setStyleSheet("font-size: 20px; font-weight: 600;")
+        lay.addWidget(title, 0, Qt.AlignmentFlag.AlignHCenter)
+        lay.addWidget(label("Pick a world on the left to get started.", "Muted"), 0, Qt.AlignmentFlag.AlignHCenter)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(button("Open a world folder…", kind="primary", slot=self.open_world_dialog))
+        row.addWidget(button("Open an NBT file…", slot=self.open_nbt_file))
+        row.addStretch(1)
+        lay.addSpacing(10)
+        lay.addLayout(row)
+        lay.addStretch(3)
+        return w
 
     # -- layout ------------------------------------------------------------------------
     def _place_window(self) -> None:
@@ -155,6 +192,7 @@ class MainWindow(QMainWindow):
     # -- pages ------------------------------------------------------------------------------
     def show_page(self, key: str) -> None:
         key = ALIASES.get(key, key)
+        self.stack.setCurrentWidget(self.tabs)  # e.g. an NBT file opened without a world
         self.tabs.setCurrentWidget(self.pages[key])
 
     def _tab_changed(self, i: int) -> None:
@@ -174,7 +212,8 @@ class MainWindow(QMainWindow):
             elif not self.tabs.isTabEnabled(self.tabs.currentIndex()):
                 self.show_page("map")
         else:
-            self.show_page("nbt")
+            self.tabs.setCurrentWidget(self.pages["nbt"])
+            self.stack.setCurrentIndex(0)
         self.worlds.mark_open()
         self._refresh_title()
 
@@ -225,8 +264,33 @@ class MainWindow(QMainWindow):
             return
         try:
             self.state.open_world(path)
+            self._offer_backup()
+        except UnsupportedVersion as exc:
+            error(self, "Unsupported Minecraft version", f"This world can't be opened. {exc}")
+            self.worlds.mark_open()
         except Exception as exc:
             error(self, "Could not open world", f"{path} could not be opened.", str(exc))
+
+    def _offer_backup(self) -> None:
+        """Every time a world is opened: offer a full backup before anything is changed."""
+        w = self.state.world
+        if w is None or not self.state.ask_backup_on_open:
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("Back up this world?")
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setText(f"Make a backup of “{w.name}” before you change anything?")
+        box.setInformativeText("If something goes wrong, you can put the world back from the Backups tab.")
+        yes = box.addButton("Back up", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Not now", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(yes)
+        never = QCheckBox("Don't ask again (change this on the Backups tab)")
+        box.setCheckBox(never)
+        box.exec()
+        if never.isChecked():
+            self.state.ask_backup_on_open = False
+        if box.clickedButton() is yes:
+            self.pages["backups"].backup_now("When opened", auto=True)
 
     def open_world_dialog(self) -> None:
         start = self.worlds.current().saves if self.worlds.current() else os.path.expanduser("~")
@@ -264,9 +328,8 @@ class MainWindow(QMainWindow):
         QMessageBox.about(
             self, f"About {APP_NAME}",
             f"<b>{APP_NAME} {__version__}</b><br>World editor and pruner for Minecraft: Java Edition.<br><br>"
-            "Reads and writes 26.1+ and older world layouts, the 26.3 block-state format, region files with "
-            "GZip / Zlib / LZ4 / uncompressed chunks and oversized .mcc chunks, and chunk formats back to "
-            "before 1.13.<br><br>The whole world is zipped before every change.")
+            f"Works with Java Edition {SUPPORTED_RANGE}.<br><br>"
+            "Worlds are backed up before every change and can be restored from the Backups tab.")
 
     def closeEvent(self, ev) -> None:
         if self.state.writer:

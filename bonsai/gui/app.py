@@ -81,10 +81,7 @@ def main(argv: list[str] | None = None) -> int:
     # A world folder or NBT file can be passed on the command line (or dropped on the exe).
     for arg in argv[1:]:
         if os.path.isdir(arg):
-            try:
-                state.open_world(arg)
-            except Exception as exc:
-                QMessageBox.warning(win, APP_NAME, f"Could not open {arg}: {exc}")
+            win.open_world(arg)  # same checks and backup prompt as opening from the worlds list
             break
         if os.path.isfile(arg):
             win.show_page("nbt")

@@ -272,6 +272,10 @@ class PlayersPage(Page):
         dl.addStretch(1)
         sa.setWidget(detail)
         body.addWidget(sa, 1)
+        self.detail_area = sa
+        self.empty = label("Nobody has joined this world yet, so there are no players to edit.", "Muted")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        body.addWidget(self.empty, 1)
         self.lay.addLayout(body, 1)
 
         self.player: PlayerData | None = None
@@ -307,10 +311,12 @@ class PlayersPage(Page):
             for d in world.dimensions:
                 self.dim.addItem(d.id)
         self.dim.blockSignals(False)
+        for w in (self.list, self.detail_area):
+            w.setVisible(bool(self.refs))
+        self.empty.setVisible(not self.refs)
         if self.refs:
             self.list.setCurrentRow(0)
         else:
-            self.who.setText("No players have joined this world yet.")
             self._set_enabled(False)
 
     def on_modified(self, what: str) -> None:

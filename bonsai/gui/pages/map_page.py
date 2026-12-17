@@ -5,10 +5,10 @@ import csv
 import os
 
 import numpy as np
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
-                               QHeaderView, QLabel, QMenu, QPlainTextEdit, QProgressBar, QRadioButton, QScrollArea,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+                               QHeaderView, QLabel, QMenu, QPlainTextEdit, QProgressBar, QScrollArea,
                                QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ...core import chunk as chunkmod
@@ -69,11 +69,12 @@ class MapPage(QWidget):
             self.mode_combo.addItem(v, k)
         self.mode_combo.currentIndexChanged.connect(self._mode_changed)
         bar.addWidget(self.mode_combo)
-        self.cave = QCheckBox("Y ≤")
-        self.cave.setToolTip("Show the highest block at or below this height (cave / Nether view)")
+        self.cave = QCheckBox("Cave view")
+        self.cave.setToolTip("Show the highest block at or below this height - for caves and the Nether")
         self.cave.toggled.connect(self._y_changed)
         bar.addWidget(self.cave)
-        self.y_spin = _spin(-2048, 4096, 64, width=64)
+        self.y_spin = _spin(-2048, 4096, 64, width=84)
+        self.y_spin.setPrefix("Y ≤ ")
         self.y_spin.setKeyboardTracking(False)
         self.y_spin.valueChanged.connect(self._y_changed)
         bar.addWidget(self.y_spin)
@@ -116,64 +117,60 @@ class MapPage(QWidget):
         ml.addLayout(foot)
         split.addWidget(mapcol)
 
-        # ---- inspector -------------------------------------------------------
+        # ---- legend: a small overlay in the map's bottom-left corner -----------------
+        self.legend = QLabel(self.canvas)
+        self.legend.setTextFormat(Qt.TextFormat.RichText)
+        self.legend.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.canvas.installEventFilter(self)
+
+        # ---- side panel: Selection and Prune ------------------------------------------
         insp = QWidget()
         insp.setObjectName("Panel")
         il = QVBoxLayout(insp)
         il.setContentsMargins(0, 0, 0, 8)
         il.setSpacing(0)
 
-        cur = Section("Cursor", collapsible=True)
-        self.info = label("Move the mouse over the map.", "Muted", wrap=True)
-        self.info.setTextFormat(Qt.TextFormat.RichText)
-        self.info.setMinimumHeight(64)
-        cur.add(self.info)
-        il.addWidget(cur)
-        il.addWidget(hline())
-
-        sel = Section("Selection", collapsible=True)
+        sel = Section("Selection")
         self.sel_label = label("", wrap=True)
         sel.add(self.sel_label)
         g = QHBoxLayout()
         g.setSpacing(4)
-        for text, fn in (("All", lambda: self.canvas.select_all_present()),
-                         ("Invert", lambda: self.canvas.invert_selection()),
-                         ("Clear", lambda: self.canvas.clear_selection())):
-            g.addWidget(button(text, slot=fn))
+        for text, tip, fn in (("All", "Select every chunk of this dimension (Ctrl+A)",
+                               lambda: self.canvas.select_all_present()),
+                              ("Invert", "Select everything that isn't selected, and the other way round",
+                               lambda: self.canvas.invert_selection()),
+                              ("Clear", "Select nothing (Esc)", lambda: self.canvas.clear_selection())):
+            g.addWidget(button(text, tip=tip, slot=fn), 1)
+        more = button("More ▾")
+        mm = QMenu(more)
+        mm.addAction("Select chunks visited less than…", self._select_by_time)
+        mm.addAction("Select chunks that never finished generating", self._select_unfinished)
+        mm.addSeparator()
+        mm.addAction("Import selection…", self._import)
+        self.a_export = mm.addAction("Export selection…", self._export)
+        more.setMenu(mm)
+        g.addWidget(more, 1)
         sel.add(g)
-        r = QHBoxLayout()
-        r.setSpacing(4)
-        r.addWidget(label("Visited <", "Muted"))
-        self.rule_minutes = _spin(0, 100000, 5, " min", 82)
-        r.addWidget(self.rule_minutes)
-        r.addWidget(button("Select", slot=self._select_by_time), 1)
-        sel.add(r)
-        r2 = QHBoxLayout()
-        r2.setSpacing(4)
-        r2.addWidget(button("Unfinished", slot=self._select_unfinished,
-                            tip="Select chunks whose generation never finished"), 1)
-        r2.addWidget(button("Import…", slot=self._import), 1)
-        r2.addWidget(button("Export…", slot=self._export), 1)
-        sel.add(r2)
-        self.b_delete = button("Delete selected chunks", kind="danger", slot=self.delete_selected)
-        sel.add(self.b_delete)
-        kr = QHBoxLayout()
-        kr.setSpacing(4)
-        self.b_keep = button("Keep only selected", kind="danger", slot=self.keep_selected,
-                             tip="Delete every chunk in this dimension except the selection (plus a border)")
-        kr.addWidget(self.b_keep, 1)
-        self.keep_buffer = _spin(0, 32, 0, " border", 82)
-        kr.addWidget(self.keep_buffer)
-        sel.add(kr)
+        dr = QHBoxLayout()
+        dr.setSpacing(4)
+        self.b_delete = button("Delete selected", kind="danger", slot=self.delete_selected,
+                               tip="Delete the selected chunks (Delete key)")
+        self.b_keep = button("Keep only selected…", kind="danger", slot=self.keep_selected,
+                             tip="Delete every chunk of this dimension except the selected ones")
+        dr.addWidget(self.b_delete, 1)
+        dr.addWidget(self.b_keep, 1)
+        sel.add(dr)
         il.addWidget(sel)
         il.addWidget(hline())
 
-        pr = Section("Prune", collapsible=True)
-        self.c_time = QCheckBox("Players spent less than")
-        self.c_time.setChecked(True)
-        self.c_time.setToolTip("Uses each chunk's InhabitedTime: how long players have been near it")
+        pr = Section("Prune")
+        pr.add(label("Delete chunks nobody really used. They come back from the world seed if someone goes "
+                     "there again.", "Faint", wrap=True))
         row = QHBoxLayout()
         row.setSpacing(4)
+        self.c_time = QCheckBox("Visited less than")
+        self.c_time.setChecked(True)
+        self.c_time.setToolTip("How long players have been near the chunk (Minecraft's InhabitedTime)")
         row.addWidget(self.c_time)
         self.time_value = _spin(0, 1_000_000, 5, width=56)
         row.addWidget(self.time_value)
@@ -184,101 +181,103 @@ class MapPage(QWidget):
         row.addWidget(self.time_unit)
         row.addStretch(1)
         pr.add(row)
-        self.c_unfinished = QCheckBox("Chunks that never finished generating")
+        self.c_unfinished = QCheckBox("Never finished generating")
         self.c_unfinished.setChecked(True)
+        self.c_unfinished.setToolTip("Chunks at the edge of explored land that Minecraft only half made")
         pr.add(self.c_unfinished)
-        pr.add(label("Keep", "SectionTitle"))
+
+        pr.add(label("Always keep", "SectionTitle"))
         kg = QGridLayout()
         kg.setHorizontalSpacing(6)
         kg.setVerticalSpacing(4)
-        kg.addWidget(label("Border around kept chunks"), 0, 0)
-        self.buffer = _spin(0, 32, 2, " ch", 70)
-        kg.addWidget(self.buffer, 0, 1)
-        self.c_spawn = QCheckBox("Around world spawn")
+        self.c_spawn = QCheckBox("Around the world spawn")
         self.c_spawn.setChecked(True)
         self.spawn_r = _spin(0, 256, 10, " ch", 70)
-        kg.addWidget(self.c_spawn, 1, 0)
-        kg.addWidget(self.spawn_r, 1, 1)
         self.c_players = QCheckBox("Around every player")
         self.c_players.setChecked(True)
         self.player_r = _spin(0, 256, 6, " ch", 70)
-        kg.addWidget(self.c_players, 2, 0)
-        kg.addWidget(self.player_r, 2, 1)
+        self.c_blocks = QCheckBox("Chunks with player-made blocks")
+        self.c_blocks.setToolTip("Chests, furnaces, beds… Slower: every chunk has to be read")
+        edit = button("Edit list", kind="flat", slot=self._toggle_blocks)
+        kg.addWidget(self.c_spawn, 0, 0)
+        kg.addWidget(self.spawn_r, 0, 1)
+        kg.addWidget(self.c_players, 1, 0)
+        kg.addWidget(self.player_r, 1, 1)
+        kg.addWidget(self.c_blocks, 2, 0)
+        kg.addWidget(edit, 2, 1)
+        kg.addWidget(label("Plus a border of"), 3, 0)
+        self.buffer = _spin(0, 32, 2, " ch", 70)
+        self.buffer.setToolTip("Extra chunks kept around everything above, so kept areas don't end abruptly")
+        kg.addWidget(self.buffer, 3, 1)
         kg.setColumnStretch(0, 1)
         pr.add(kg)
-        self.c_blocks = QCheckBox("Chunks containing these blocks")
-        pr.add(self.c_blocks)
-        self.blocks = QPlainTextEdit()
+        self.blocks = QPlainTextEdit(", ".join("minecraft:" + b for b in PLAYER_MADE))
         self.blocks.setPlaceholderText("minecraft:chest, minecraft:crafting_table")
-        self.blocks.setFixedHeight(46)
+        self.blocks.setFixedHeight(58)
+        self.blocks.hide()
         pr.add(self.blocks)
-        bl = QHBoxLayout()
-        bl.addStretch(1)
-        bl.addWidget(button("Use example list", kind="flat", slot=self._preset))
-        pr.add(bl)
-        pr.add(label("Selection on the map", "SectionTitle"))
-        self.sel_group = QButtonGroup(self)
-        srow = QHBoxLayout()
-        srow.setSpacing(8)
-        for i, text in enumerate(("Ignore", "Protect it", "Only inside it")):
-            rb = QRadioButton(text)
-            self.sel_group.addButton(rb, i)
-            srow.addWidget(rb)
-            rb.setChecked(i == 0)
-        srow.addStretch(1)
-        pr.add(srow)
-        pr.add(label("Dimensions", "SectionTitle"))
-        self.dims_box = QVBoxLayout()
-        self.dims_box.setSpacing(2)
+
+        wr = QHBoxLayout()
+        wr.addWidget(label("Where"))
+        self.where = QComboBox()
+        for text, mode in (("Whole dimension", 0), ("Only the selected area", 2),
+                           ("Everything except the selected area", 1)):
+            self.where.addItem(text, mode)
+        wr.addWidget(self.where, 1)
+        pr.add(wr)
+        self.dims_box = QGridLayout()
+        self.dims_box.setHorizontalSpacing(10)
+        self.dims_box.setVerticalSpacing(2)
         pr.add(self.dims_box)
         self.dim_checks: list[QCheckBox] = []
-        ar = QHBoxLayout()
-        self.b_analyze = button("Analyze", kind="primary", slot=self.analyze)
-        ar.addWidget(self.b_analyze)
-        self.b_clear_preview = button("Clear preview", kind="flat", slot=self._clear_plan)
-        ar.addWidget(self.b_clear_preview)
-        ar.addStretch(1)
-        pr.add(ar)
-        self.result = label("", wrap=True)
+
+        self.b_analyze = button("Preview", kind="primary", slot=self.analyze,
+                                tip="Show in red what would be deleted. Nothing is changed yet.")
+        pr.add(self.b_analyze)
+        self.result = label("")
         self.result.setTextFormat(Qt.TextFormat.RichText)
         pr.add(self.result)
-        self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Dimension", "Delete", "Of", "Frees"])
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(["Dimension", "Chunks deleted", "Space freed"])
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(20)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for c in (1, 2, 3):
+        for c in (1, 2):
             self.table.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setFixedHeight(92)
+        self.table.setToolTip("Click a row to show that dimension on the map")
         self.table.cellClicked.connect(self._show_plan_dim)
         pr.add(self.table)
-        self.b_prune = button("Prune now", kind="danger", slot=self.apply_prune)
+        self.b_prune = button("Delete", kind="danger", slot=self.apply_prune)
         pr.add(self.b_prune)
         self.report = Note("info", "")
         self.report.hide()
         pr.add(self.report)
         il.addWidget(pr)
-        il.addWidget(hline())
-
-        self.legend = Section("Legend", collapsible=True)
-        self.legend_body = QVBoxLayout()
-        self.legend_body.setSpacing(2)
-        self.legend.add(self.legend_body)
-        il.addWidget(self.legend)
         il.addStretch(1)
+
+        # A preview no longer matches once an option changes: drop it instead of showing a stale one.
+        for w in (self.c_time, self.c_unfinished, self.c_spawn, self.c_players, self.c_blocks):
+            w.toggled.connect(self._options_changed)
+        for w in (self.time_value, self.spawn_r, self.player_r, self.buffer):
+            w.valueChanged.connect(self._options_changed)
+        self.time_unit.currentIndexChanged.connect(self._options_changed)
+        self.where.currentIndexChanged.connect(self._options_changed)
+        self.blocks.textChanged.connect(self._options_changed)
+
         sa = QScrollArea()
         sa.setWidgetResizable(True)
         sa.setWidget(insp)
         sa.setFrameShape(QFrame.Shape.NoFrame)
         sa.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        sa.setMinimumWidth(290)
+        sa.setMinimumWidth(300)
         split.addWidget(sa)
         split.setStretchFactor(0, 1)
         split.setStretchFactor(1, 0)
-        split.setSizes([900, 320])
+        split.setSizes([900, 330])
 
         state.world_changed.connect(self._world_changed)
         state.world_modified.connect(self._world_modified)
@@ -301,14 +300,17 @@ class MapPage(QWidget):
             cb.deleteLater()
         self.dim_checks = []
         if world is not None:
-            for d in world.dimensions:
+            for i, d in enumerate(world.dimensions):
                 n = len(d.region_files())
                 self.dim_combo.addItem(d.label, d.id)
-                cb = QCheckBox(f"{d.label}  ({n} region{'s' if n != 1 else ''})")
+                cb = QCheckBox(d.short_label)
+                cb.setToolTip(f"{d.label}: {n} region file{'s' if n != 1 else ''}" if n else
+                              f"{d.label}: nobody has been here yet")
                 cb.setProperty("dim", d.id)
                 cb.setChecked(n > 0)
                 cb.setEnabled(n > 0)
-                self.dims_box.addWidget(cb)
+                cb.toggled.connect(self._options_changed)
+                self.dims_box.addWidget(cb, i // 2, i % 2)
                 self.dim_checks.append(cb)
         self.dim_combo.blockSignals(False)
         self.canvas.set_dimension(None)
@@ -416,18 +418,11 @@ class MapPage(QWidget):
             self.canvas.center_on(xs.value(), zs.value(), max(self.canvas.scale, 1.0))
 
     def _update_legend(self) -> None:
-        while self.legend_body.count():
-            it = self.legend_body.takeAt(0)
-            if it.layout():
-                while it.layout().count():
-                    w = it.layout().takeAt(0).widget()
-                    if w:
-                        w.deleteLater()
         th = theme.current()
         mode = self.mode_combo.currentData()
         entries = {
-            "terrain": [(th.surface3, "Exists, generation unfinished"), (th.accent, "Selected"),
-                        (th.danger, "Prune preview"), ("#e63cc8", "Unreadable chunk")],
+            "terrain": [(th.accent, "Selected"), (th.danger, "Will be deleted (preview)"),
+                        (th.surface3, "Not finished generating"), ("#e63cc8", "Unreadable chunk")],
             "inhabited": [("#26345c", "Never visited"), ("#346ec8", "~10 seconds"), ("#3cb496", "~2 minutes"),
                           ("#8cd25a", "~30 minutes"), ("#f0c83c", "~3 hours"), ("#eb503c", "10 hours +")],
             "status": [("#50b96e", "Fully generated"), ("#dcaf3c", "Features / light pending"),
@@ -435,14 +430,21 @@ class MapPage(QWidget):
                        ("#e63cc8", "Unreadable")],
             "age": [("#78dcff", "Saved recently"), ("#283c6e", "Not saved for a long time")],
         }.get(mode, [])
-        for color, text in entries:
-            row = QHBoxLayout()
-            sw = QLabel()
-            sw.setFixedSize(10, 10)
-            sw.setStyleSheet(f"background: {color};")
-            row.addWidget(sw)
-            row.addWidget(label(text, "Muted"), 1)
-            self.legend_body.addLayout(row)
+        rows = "".join(f"<tr><td style='color:{c}; font-size:13px'>■</td><td>&nbsp;{t}</td></tr>"
+                       for c, t in entries)
+        self.legend.setText(f"<table cellspacing=0 cellpadding=0>{rows}</table>")
+        self.legend.setStyleSheet(f"background: rgba(20, 22, 26, 200); color: {th.muted}; border-radius: 4px;"
+                                  "padding: 5px 8px; font-size: 11px;")
+        self.legend.adjustSize()
+        self._place_legend()
+
+    def _place_legend(self) -> None:
+        self.legend.move(8, self.canvas.height() - self.legend.height() - 8)
+
+    def eventFilter(self, obj, ev) -> bool:
+        if obj is self.canvas and ev.type() == QEvent.Type.Resize:
+            self._place_legend()
+        return super().eventFilter(obj, ev)
 
     # -- feedback ---------------------------------------------------------------------------
     def _progress(self, done: int, total: int) -> None:
@@ -458,26 +460,25 @@ class MapPage(QWidget):
         th = theme.current()
         bx, bz = info.get("block", (0, 0))
         cx, cz = info["chunk"]
-        rx, rz = info["region"]
-        self.coords.setText(f"x {bx}  z {bz}   ·   chunk {cx}, {cz}   ·   r.{rx}.{rz}.mca")
-        lines = [f"Chunk <b>{cx}, {cz}</b>"]
+        parts = [f"x {bx}  z {bz}", f"chunk {cx}, {cz}"]
         if not info.get("loaded"):
-            lines.append(f"<span style='color:{th.muted}'>reading…</span>")
+            parts.append("reading…")
         elif not info["present"]:
-            lines.append(f"<span style='color:{th.muted}'>not generated</span>")
+            parts.append("not generated")
         elif info.get("error"):
-            lines.append(f"<span style='color:{th.danger}'>unreadable: {info.get('error_text', '')}</span>")
+            parts.append(f"<span style='color:{th.danger}'>unreadable: {info.get('error_text', '')}</span>")
         else:
             st = info["status"]
             st_name = chunkmod.STATUS_ORDER[st].split(":")[1].replace("_", " ") if 0 <= st < len(
                 chunkmod.STATUS_ORDER) else "unknown"
-            lines.append(f"time spent <b>{ticks_text(info['inhabited'])}</b>")
-            lines.append(f"status {st_name}  ·  data version {info.get('data_version') or '?'}")
+            parts.append(f"visited <b>{ticks_text(info['inhabited'])}</b>")
+            if st != chunkmod.STATUS_FULL:
+                parts.append(f"generation: {st_name}")
         if info.get("preview"):
-            lines.append(f"<span style='color:{th.danger}'>will be deleted by the prune</span>")
-        if info.get("selected"):
-            lines.append(f"<span style='color:{th.accent}'>selected</span>")
-        self.info.setText("<br>".join(lines))
+            parts.append(f"<span style='color:{th.danger}'>will be deleted</span>")
+        elif info.get("selected"):
+            parts.append(f"<span style='color:{th.accent}'>selected</span>")
+        self.coords.setText("   ·   ".join(parts))
 
     def _selection_changed(self) -> None:
         sel = self.canvas.selection
@@ -486,10 +487,16 @@ class MapPage(QWidget):
             self.state.map_selection[dim.id] = set(sel)
         present = self.canvas.present_chunks()
         existing = len(sel & present) if present else len(sel)
-        self.sel_label.setText(f"{num(len(sel))} selected ({num(existing)} exist)" if sel else
-                               "Nothing selected – click or drag on the map.")
+        self.sel_label.setText(f"<b>{num(existing)}</b> chunk{'s' if existing != 1 else ''} selected" if sel else
+                               "Click or drag on the map to select chunks. Zoom out to select bigger areas "
+                               "with one click; right-drag to move around.")
+        self.sel_label.setObjectName("" if sel else "Muted")
+        self.sel_label.style().polish(self.sel_label)
         self.b_delete.setEnabled(bool(sel) and dim is not None)
         self.b_keep.setEnabled(bool(sel) and dim is not None)
+        self.a_export.setEnabled(bool(sel))
+        if self.plan is not None and self.where.currentData() != 0:
+            self._clear_plan()  # the preview was limited by the old selection
 
     # -- selection rules ---------------------------------------------------------------------
     def _pick(self, rule) -> None:
@@ -505,8 +512,16 @@ class MapPage(QWidget):
         self.canvas.set_selection(out)
 
     def _select_by_time(self) -> None:
-        ticks = self.rule_minutes.value() * 60 * 20
-        self._pick(lambda m: m.present & ~m.error & (m.inhabited < ticks))
+        dlg = FormDialog(self, "Select by time visited", "Select")
+        row = QHBoxLayout()
+        row.addWidget(label("Chunks players spent less than"))
+        minutes = _spin(0, 100000, 5, " min", 90)
+        row.addWidget(minutes)
+        dlg.lay.addLayout(row)
+        dlg.finish_layout()
+        if dlg.exec():
+            ticks = minutes.value() * 60 * 20
+            self._pick(lambda m: m.present & ~m.error & (m.inhabited < ticks))
 
     def _select_unfinished(self) -> None:
         self._pick(lambda m: m.present & ~m.error & (m.status >= 0) & (m.status != chunkmod.STATUS_FULL))
@@ -587,8 +602,19 @@ class MapPage(QWidget):
         sel = set(self.canvas.selection)
         if w is None or dim is None or not sel:
             return
-        plan = prune.plan_selection(w, dim, sel, keep_only=keep_only,
-                                    buffer_chunks=self.keep_buffer.value() if keep_only else 0)
+        border = 0
+        if keep_only:
+            dlg = FormDialog(self, "Keep only selected", "Next")
+            row = QHBoxLayout()
+            row.addWidget(label("Also keep a border of"))
+            spin = _spin(0, 32, 0, " chunks", 100)
+            row.addWidget(spin)
+            dlg.lay.addLayout(row)
+            dlg.finish_layout()
+            if not dlg.exec():
+                return
+            border = spin.value()
+        plan = prune.plan_selection(w, dim, sel, keep_only=keep_only, buffer_chunks=border)
         n = plan.delete_count()
         if n == 0:
             self.state.status.emit("None of the selected chunks exist.")
@@ -636,9 +662,12 @@ class MapPage(QWidget):
         self.state.change(self, label_text, work=work, on_done=done)
 
     # -- prune ----------------------------------------------------------------------------------
-    def _preset(self) -> None:
-        self.blocks.setPlainText(", ".join("minecraft:" + b for b in PLAYER_MADE))
-        self.c_blocks.setChecked(True)
+    def _toggle_blocks(self) -> None:
+        self.blocks.setVisible(not self.blocks.isVisible())
+
+    def _options_changed(self, *_a) -> None:
+        if self.plan is not None:
+            self._clear_plan()
 
     def options(self) -> prune.PruneOptions:
         secs = self.time_value.value() * UNITS[self.time_unit.currentIndex()][1]
@@ -652,7 +681,7 @@ class MapPage(QWidget):
             spawn_radius_chunks=self.spawn_r.value() if self.c_spawn.isChecked() else 0,
             player_radius_chunks=self.player_r.value() if self.c_players.isChecked() else 0,
             protect_blocks=blocks)
-        mode = self.sel_group.checkedId()
+        mode = self.where.currentData()
         if mode == 1:
             opts.protected = {k: set(v) for k, v in self.state.map_selection.items()}
         elif mode == 2:
@@ -670,8 +699,9 @@ class MapPage(QWidget):
         if not (opts.use_inhabited or opts.delete_unfinished):
             error(self, "Nothing to remove", "Tick at least one thing to remove.")
             return
-        if opts.limit_to is not None and not any(opts.limit_to.values()):
-            error(self, "Empty selection", "“Only inside it” needs chunks selected on the map.")
+        if (opts.limit_to is not None or opts.protected is not None) and not any(self.state.map_selection.values()):
+            error(self, "Nothing selected", "Select an area on the map first, or set “Where” to the whole "
+                                            "dimension.")
             return
         self.report.hide()
         self.b_analyze.setEnabled(False)
@@ -698,7 +728,6 @@ class MapPage(QWidget):
         has = plan is not None
         self.table.setVisible(has)
         self.b_prune.setVisible(has)
-        self.b_clear_preview.setVisible(has)
         if not has:
             self.result.setText("")
             self.canvas.set_preview(set())
@@ -706,18 +735,19 @@ class MapPage(QWidget):
         total = sum(d.chunk_count() for d in plan.dims)
         dele = plan.delete_count()
         freed = plan.bytes_before() - plan.bytes_after()
-        extra = sum(d.delete_count("entities") + d.delete_count("poi") for d in plan.dims)
         bad = sum(len(d.unreadable) for d in plan.dims)
         pct = f"{dele / total * 100:.0f}%" if total else "0%"
-        text = (f"<b>{num(dele)}</b> of {num(total)} chunks ({pct}) would be deleted, freeing about "
-                f"<b>{human_size(freed)}</b>. {num(extra)} entity/POI chunks go with them.")
+        # short fixed lines: a word-wrapped label in this scroll area doesn't grow to fit
+        lines = [f"<b>{num(dele)}</b> of {num(total)} chunks ({pct}) would go,",
+                 f"freeing about <b>{human_size(freed)}</b>. They're red on the map.",
+                 "Nothing has changed yet."]
         if bad:
-            text += f" {num(bad)} unreadable chunks are kept."
-        text += "<br>Red on the map = will be deleted. Nothing has changed yet."
-        self.result.setText(text)
+            lines.append(f"{num(bad)} unreadable chunks are kept.")
+        self.result.setText("<br>".join(lines))
+        self.b_prune.setText(f"Delete {num(dele)} chunks" if dele else "Nothing to delete")
         self.table.setRowCount(len(plan.dims))
         for r, d in enumerate(plan.dims):
-            vals = [d.label, num(d.delete_count()), num(d.chunk_count()),
+            vals = [d.label, f"{num(d.delete_count())} of {num(d.chunk_count())}",
                     human_size(d.bytes_before() - d.bytes_after())]
             for c, v in enumerate(vals):
                 it = QTableWidgetItem(v)

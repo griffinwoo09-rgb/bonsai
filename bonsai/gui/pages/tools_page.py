@@ -71,8 +71,8 @@ class ToolsPage(Page):
         self.keep_named.setChecked(True)
         self.keep_tamed = QCheckBox("Keep pets")
         self.keep_tamed.setChecked(True)
-        self.legacy_ents = QCheckBox("Include pre-1.17 chunks")
-        self.legacy_ents.setToolTip("Also look for entities stored inside old terrain chunks (slower)")
+        self.legacy_ents = QCheckBox("Include old chunks")
+        self.legacy_ents.setToolTip("Also look for entities in chunks last saved before Minecraft 1.17 (slower)")
         for w in (self.keep_named, self.keep_tamed, self.legacy_ents):
             er.addWidget(w)
         er.addStretch(1)
@@ -122,7 +122,7 @@ class ToolsPage(Page):
         bio.add(b2)
         self.b_bio = button("Apply", kind="primary", slot=self.apply_biome)
         b3 = QHBoxLayout()
-        b3.addWidget(label("Modded / data-pack biomes can be typed in.", "Faint"), 1)
+        b3.addWidget(label("You can also type a modded biome's id.", "Faint"), 1)
         b3.addWidget(self.b_bio)
         bio.add(b3)
         grid.addWidget(bio, 1, 0)
@@ -143,7 +143,7 @@ class ToolsPage(Page):
         k2.addWidget(self.blk_to, 1)
         blk.add(k2)
         k3 = QHBoxLayout()
-        k3.addWidget(label("Block entities of replaced blocks are removed; light is recomputed.", "Faint",
+        k3.addWidget(label("Contents of replaced chests and other containers are removed.", "Faint",
                            wrap=True), 1)
         self.b_blk = button("Replace", kind="primary", slot=self.apply_blocks)
         k3.addWidget(self.b_blk)
@@ -157,7 +157,7 @@ class ToolsPage(Page):
         self.lay.addWidget(hline())
         house = QHBoxLayout()
         house.setContentsMargins(10, 6, 10, 6)
-        house.addWidget(label("Region files with no chunks in them", "Muted"), 1)
+        house.addWidget(label("Empty region files (they hold no chunks and are safe to remove)", "Muted"), 1)
         self.b_empty = button("Remove empty region files", slot=self.remove_empty)
         house.addWidget(self.b_empty)
         self.lay.addLayout(house)
@@ -169,7 +169,9 @@ class ToolsPage(Page):
         if world:
             for d in world.dimensions:
                 self.dim.addItem(d.label, d.id)
-            self.legacy_ents.setChecked(0 < world.data_version < 2730)
+            old = 0 < world.data_version < 2730
+            self.legacy_ents.setChecked(old)
+            self.legacy_ents.setVisible(old)  # only old worlds can have entities inside terrain chunks
         self.dim.blockSignals(False)
         self.ent_table.setRowCount(0)
         self.stats_table.setRowCount(0)

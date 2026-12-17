@@ -314,18 +314,22 @@ def test_zip_backup_roundtrip(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == ["bk", "w"]
 
 
-def test_backup_retention_keeps_manual(tmp_path):
+def test_backup_expiry_keeps_manual_and_newest(tmp_path):
     import time as _t
     world = make_world(tmp_path)
     root = str(tmp_path / "bk")
     manual = backup.zip_world(str(world), root=root, label="Manual", auto=False)
     autos = []
-    for i in range(5):
+    for i in range(3):
         _t.sleep(0.01)
         autos.append(backup.zip_world(str(world), root=root, label=f"auto {i}", auto=True))
-    assert backup.prune_auto_backups(str(world), 2, root) == 3
+    now = _t.time()
+    assert backup.expire_auto_backups(str(world), 30, root, now=now) == 0          # all fresh
+    assert backup.expire_auto_backups(str(world), 0, root, now=now + 1e9) == 0     # 0 = never
+    # 40 days later: old automatic ones go, the manual one and the newest stay
+    assert backup.expire_all_auto_backups(30, root, now=now + 40 * 86400) == 2
     left = {b.path for b in backup.list_backups(str(world), root)}
-    assert manual in left and set(autos[-2:]) <= left and len(left) == 3
+    assert left == {manual, autos[-1]}
 
 
 def test_backup_dirs_differ_for_same_named_worlds(tmp_path):

@@ -5,7 +5,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHeaderView, QTableWidget, QTableWidgetItem
 
 from ...core import nbt, region
-from ...core.world import FIRST_MODERN_CHUNK_VERSION, NEWEST_TESTED_DATA_VERSION, STORAGE_KINDS
+from ...core.world import FIRST_MODERN_CHUNK_VERSION, STORAGE_KINDS
 from ..util import human_size, num, time_ago
 from ..widgets import KeyValues, Note, Section, hline
 from .common import Page
@@ -60,10 +60,6 @@ class InfoPage(Page):
         if w.level is None:
             notes.append("level.dat is missing or unreadable: world settings and the singleplayer player can't be "
                          "edited. Map, prune and NBT editing still work.")
-        if dv and dv > NEWEST_TESTED_DATA_VERSION:
-            notes.append(f"Saved by a newer Minecraft (data version {dv}) than Bonsai was tested with "
-                         f"(26.3 / {NEWEST_TESTED_DATA_VERSION}). Everything is read and written generically; "
-                         "keep automatic backups on.")
         if dv and dv < FIRST_MODERN_CHUNK_VERSION:
             notes.append("Last saved before 1.18. Map, statistics, pruning and NBT editing work; block and biome "
                          "replacement only change chunks that a 1.18+ game has already upgraded.")
@@ -96,7 +92,6 @@ class InfoPage(Page):
             if packs is not None and "Enabled" in packs:
                 rows.append(("Data packs", ", ".join(str(p) for p in packs["Enabled"])))
         rows.append(("Players", str(len(w.players()))))
-        rows.append(("Layout", "26.1+ (dimensions/, players/)" if w.is_modern else "pre-26.1 (region/, DIM-1, DIM1)"))
         rows.append(("Folder", w.path))
         self.kv.set_rows(rows)
         self.table.setRowCount(len(w.dimensions))

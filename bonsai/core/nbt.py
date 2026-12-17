@@ -521,6 +521,52 @@ class _Codec:
                    r_string, r_list, r_compound, r_int_array, r_long_array]
         self.readers = readers
 
+        # ---------------- skipping (walks a tag without building it) ----------------
+        fixed = {TAG_BYTE: 1, TAG_SHORT: 2, TAG_INT: 4, TAG_LONG: 8, TAG_FLOAT: 4, TAG_DOUBLE: 8}
+        arr_size = {TAG_BYTE_ARRAY: 1, TAG_INT_ARRAY: 4, TAG_LONG_ARRAY: 8}
+
+        def skip(buf, pos, t):
+            if t in fixed:
+                return pos + fixed[t]
+            if t in arr_size:
+                n = ui(buf, pos)[0]
+                if n < 0:
+                    raise NBTError("array length is invalid")
+                return pos + 4 + n * arr_size[t]
+            if t == TAG_STRING:
+                return pos + 2 + uH(buf, pos)[0]
+            if t == TAG_LIST:
+                et, n = buf[pos], ui(buf, pos + 1)[0]
+                pos += 5
+                if n <= 0:
+                    return pos
+                if et in fixed:
+                    return pos + n * fixed[et]
+                for _ in range(n):
+                    pos = skip(buf, pos, et)
+                return pos
+            if t == TAG_COMPOUND:
+                nbuf = len(buf)
+                get_fixed = fixed.get
+                while True:  # hot loop (tick lists): numbers and strings are skipped inline
+                    if pos >= nbuf:
+                        raise NBTError("compound runs past end of data")
+                    ct = buf[pos]
+                    if ct == 0:
+                        return pos + 1
+                    pos += 3 + uH(buf, pos + 1)[0]
+                    sz = get_fixed(ct)
+                    if sz:
+                        pos += sz
+                    elif ct == TAG_STRING:
+                        pos += 2 + uH(buf, pos)[0]
+                    else:
+                        pos = skip(buf, pos, ct)
+            raise NBTError(f"unknown tag type {t}")
+
+        self._skip = skip
+        self._skipping: dict[frozenset, list] = {}
+
         # ---------------- writers ----------------
         pb, ph, pH, pi, pq, pf, pd = sb.pack, sh.pack, sH.pack, si.pack, sq.pack, sf.pack, sd.pack
 
@@ -584,6 +630,56 @@ class _Codec:
         self.w_string_raw = w_string_raw
         self.r_string = r_string
 
+    def skipping_readers(self, names: frozenset) -> list:
+        """Readers that leave out every compound entry named in ``names``, at any depth."""
+        got = self._skipping.get(names)
+        if got is not None:
+            return got
+        base, skip, uH = self.readers, self._skip, self.sH.unpack_from
+        readers = list(base)
+
+        def r_list(buf, pos):
+            t = buf[pos]
+            if t not in (TAG_LIST, TAG_COMPOUND):
+                return base[TAG_LIST](buf, pos)
+            n = self.si.unpack_from(buf, pos + 1)[0]
+            pos += 5
+            out = []
+            for _ in range(max(n, 0)):
+                v, pos = readers[t](buf, pos)
+                out.append(v)
+            return _make_list(t, out), pos
+
+        def r_compound(buf, pos):
+            c = Compound()
+            nbuf = len(buf)
+            while True:
+                if pos >= nbuf:
+                    raise NBTError("compound runs past end of data")
+                t = buf[pos]
+                if t == 0:
+                    return c, pos + 1
+                n = uH(buf, pos + 1)[0]
+                pos += 3
+                raw = buf[pos:pos + n]
+                pos += n
+                try:
+                    name = raw.decode("utf-8")
+                except UnicodeDecodeError:
+                    name = decode_mutf8(raw)
+                if t >= len(readers) or readers[t] is None:
+                    raise NBTError(f"unknown tag type {t} in compound")
+                if name in names:
+                    pos = skip(buf, pos, t)
+                    if pos > nbuf:
+                        raise NBTError(f"{name} runs past end of data")
+                else:
+                    c[name], pos = readers[t](buf, pos)
+
+        readers[TAG_LIST], readers[TAG_COMPOUND] = r_list, r_compound
+        self._skipping[names] = readers
+        return readers
+
 
 _BE = _Codec(True)
 _LE = _Codec(False)
@@ -593,9 +689,13 @@ def _codec(endian: str) -> _Codec:
     return _BE if endian == "big" else _LE
 
 
-def read_named_tag(data: bytes, endian: str = "big", offset: int = 0) -> tuple[str, Tag, int]:
-    """Parse one named tag (the usual root of an NBT file).  Returns (name, tag, end_offset)."""
+def read_named_tag(data: bytes, endian: str = "big", offset: int = 0,
+                   skip: frozenset | None = None) -> tuple[str, Tag, int]:
+    """Parse one named tag (the usual root of an NBT file).  Returns (name, tag, end_offset).
+
+    ``skip``: compound entry names to leave out at any depth (read-only callers that need less)."""
     codec = _codec(endian)
+    readers = codec.skipping_readers(skip) if skip else codec.readers
     if offset >= len(data):
         raise NBTError("no NBT data")
     t = data[offset]
@@ -603,7 +703,7 @@ def read_named_tag(data: bytes, endian: str = "big", offset: int = 0) -> tuple[s
         raise NBTError(f"invalid root tag type {t}")
     try:
         name, pos = codec.r_string(data, offset + 1)
-        tag, pos = codec.readers[t](data, pos)
+        tag, pos = readers[t](data, pos)
     except (struct.error, IndexError, ValueError) as exc:
         raise NBTError(f"truncated or corrupt NBT data ({exc})") from exc
     except RecursionError as exc:

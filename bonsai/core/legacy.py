@@ -114,7 +114,7 @@ def unpack_spanning(longs, bits: int, count: int) -> np.ndarray:
 
 class BlockSection:
     """One 16x16x16 section: ``palette`` (block ids), ``indices()`` (4096, y*256+z*16+x)
-    and ``biome_ids()`` ((palette, 64 indices) or None)."""
+    and ``biome_ids()`` ((palette, 64 or 4096 indices) or None)."""
     __slots__ = ("y", "palette", "_get", "_idx", "_biomes")
 
     def __init__(self, y: int, palette: list[str], getter, biomes=None):

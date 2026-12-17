@@ -99,9 +99,9 @@ class SettingsPage(Page):
         self.clear_time = _spin(0, 2_147_483_647)
         g3.addWidget(self.raining, 0, 0)
         g3.addWidget(self.thundering, 0, 1)
-        for r, (t, w) in enumerate([("Ticks until rain changes", self.rain_time),
-                                    ("Ticks until thunder changes", self.thunder_time),
-                                    ("Clear-weather ticks (from /weather clear)", self.clear_time)], start=1):
+        for r, (t, w) in enumerate([("Rain changes in (ticks)", self.rain_time),
+                                    ("Thunder changes in (ticks)", self.thunder_time),
+                                    ("Forced clear weather (ticks)", self.clear_time)], start=1):
             g3.addWidget(label(t, "Muted"), r, 0)
             g3.addWidget(w, r, 1)
         tw.add(g3)

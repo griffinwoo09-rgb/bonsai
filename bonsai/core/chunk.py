@@ -22,10 +22,11 @@ from . import nbt
 NEW_BLOCKSTATE_FORMAT_VERSION = 5009
 AIR_IDS = frozenset({"minecraft:air", "minecraft:cave_air", "minecraft:void_air"})
 
+# noise_biomes and terrain are the 26.4 generation steps; the others are older ones still found in worlds.
 STATUS_ORDER = ["minecraft:empty", "minecraft:structure_starts", "minecraft:structure_references",
-                "minecraft:biomes", "minecraft:noise", "minecraft:surface", "minecraft:carvers",
-                "minecraft:features", "minecraft:initialize_light", "minecraft:light",
-                "minecraft:spawn", "minecraft:full"]
+                "minecraft:biomes", "minecraft:noise_biomes", "minecraft:noise", "minecraft:terrain",
+                "minecraft:surface", "minecraft:carvers", "minecraft:features", "minecraft:initialize_light",
+                "minecraft:light", "minecraft:spawn", "minecraft:full"]
 STATUS_INDEX = {s: i for i, s in enumerate(STATUS_ORDER)}
 STATUS_FULL = STATUS_INDEX["minecraft:full"]
 
@@ -190,6 +191,7 @@ def section_block_indices(section) -> tuple[nbt.List, np.ndarray] | None:
 
 
 def section_biome_indices(section) -> tuple[nbt.List, np.ndarray] | None:
+    """(palette, indices): 64 indices (4x4x4 cells, before 26.4) or 4096 (one per block, 26.4+)."""
     bi = section.get("biomes")
     if bi is None or "palette" not in bi or not len(bi["palette"]):
         return None
@@ -197,8 +199,10 @@ def section_biome_indices(section) -> tuple[nbt.List, np.ndarray] | None:
     data = bi.get("data")
     if len(pal) == 1 or data is None or not len(data):
         return pal, np.zeros(64, dtype=np.int32)
-    bits = bits_for_data(len(data), 64, biome_bits(len(pal)))
-    idx = unpack_indices(data, bits, 64)
+    # 64 cells never need more than 7 longs; per-block data always needs at least 64
+    count = 64 if len(data) < 64 else 4096
+    bits = bits_for_data(len(data), count, biome_bits(len(pal)))
+    idx = unpack_indices(data, bits, count)
     np.minimum(idx, len(pal) - 1, out=idx)
     return pal, idx
 
@@ -235,6 +239,7 @@ _FIELDS = {
     "zPos": (b"\x03\x00\x04zPos", "i"),
 }
 _STATUS = b"\x08\x00\x06Status"
+_STATUS_NEW = b"\x08\x00\x06status"   # renamed in 26.4
 
 
 def _find_unique(raw: bytes, pattern: bytes) -> int:
@@ -258,11 +263,15 @@ def summarize_chunk(raw: bytes) -> dict:
             return _summarize_full(raw)
         if p >= 0:
             out[key] = struct.unpack_from(">" + code, raw, p + len(pat))[0]
+    pat = _STATUS
     p = _find_unique(raw, _STATUS)
+    if p == -1:
+        pat = _STATUS_NEW
+        p = _find_unique(raw, _STATUS_NEW)
     if p == -2:
         return _summarize_full(raw)
     if p >= 0:
-        q = p + len(_STATUS)
+        q = p + len(pat)
         n = int.from_bytes(raw[q:q + 2], "big")
         out["Status"] = raw[q + 2:q + 2 + n].decode("utf-8", "replace")
     return out
@@ -271,10 +280,21 @@ def summarize_chunk(raw: bytes) -> dict:
 def _summarize_full(raw: bytes) -> dict:
     _n, tag, _ = nbt.read_named_tag(raw)
     out = {}
-    for k in ("InhabitedTime", "LastUpdate", "DataVersion", "xPos", "zPos", "Status"):
+    for k in ("InhabitedTime", "LastUpdate", "DataVersion", "xPos", "zPos"):
         if k in tag:
-            out[k] = str(tag[k]) if k == "Status" else int(tag[k])
+            out[k] = int(tag[k])
+    st = chunk_status(tag)
+    if st is not None:
+        out["Status"] = st
     return out
+
+
+def chunk_status(tag) -> str | None:
+    """Generation status of a chunk (or its pre-1.18 ``Level``): ``Status`` before 26.4, ``status`` since."""
+    for k in ("Status", "status"):
+        if k in tag:
+            return str(tag[k])
+    return None
 
 
 def status_code(status: str | None) -> int:

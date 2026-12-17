@@ -5,7 +5,7 @@ Every change to a world goes through :meth:`AppState.change`, which
 1. refuses if Minecraft has the world open or another change is running,
 2. zips the whole world (unless the user turned automatic backups off),
 3. runs the change, and
-4. trims old automatic backups to the configured number.
+4. deletes automatic backups older than the configured number of days.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import os
 from PySide6.QtCore import QObject, QSettings, Signal
 
 from ..core import backup
-from ..core.world import World
+from ..core.world import UnsupportedVersion, World, world_problem
 from .util import run_task
 
 
@@ -59,15 +59,24 @@ class AppState(QObject):
         self.settings.setValue("auto_backup", "true" if v else "false")
 
     @property
-    def keep_backups(self) -> int:
+    def backup_days(self) -> int:
+        """Automatic backups older than this many days are deleted (0 = never)."""
         try:
-            return int(self._get("keep_backups", 10))
+            return max(0, int(self._get("backup_days", 30)))
         except (TypeError, ValueError):
-            return 10
+            return 30
 
-    @keep_backups.setter
-    def keep_backups(self, n: int) -> None:
-        self.settings.setValue("keep_backups", int(n))
+    @backup_days.setter
+    def backup_days(self, n: int) -> None:
+        self.settings.setValue("backup_days", int(n))
+
+    @property
+    def ask_backup_on_open(self) -> bool:
+        return str(self._get("ask_backup_on_open", "true")).lower() == "true"
+
+    @ask_backup_on_open.setter
+    def ask_backup_on_open(self, v: bool) -> None:
+        self.settings.setValue("ask_backup_on_open", "true" if v else "false")
 
     def custom_folders(self) -> list[str]:
         v = self._get("custom_folders", [])
@@ -86,6 +95,9 @@ class AppState(QObject):
     # -- world ---------------------------------------------------------------------
     def open_world(self, path: str) -> World:
         w = World(path)
+        problem = world_problem(w.data)
+        if problem:
+            raise UnsupportedVersion(problem)
         self.world = w
         self.map_selection.clear()
         self.last_backup = None
@@ -144,7 +156,7 @@ class AppState(QObject):
             return False
         self.writer = label
         self.busy.emit(label)
-        root, keep, make_zip = self.backup_root, self.keep_backups, self.auto_backup
+        root, days, make_zip = self.backup_root, self.backup_days, self.auto_backup
 
         def job(ctx):
             zip_path = None
@@ -154,7 +166,7 @@ class AppState(QObject):
                                             progress=lambda d, t: ctx.progress(d, t, "Backing up the world"),
                                             cancelled=ctx.cancelled)
                 if trim:
-                    backup.prune_auto_backups(w.path, keep, root)
+                    backup.expire_auto_backups(w.path, days, root)
             result = work(ctx) if work else None
             return zip_path, result
 

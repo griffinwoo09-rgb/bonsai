@@ -48,7 +48,9 @@ def test_world_model(path):
         assert w.dimension("minecraft:overworld").folder.endswith(os.path.join("minecraft", "overworld"))
     else:
         assert w.layout == "legacy"
-    assert w.players(), "every test world has at least one player file"
+    pdir = os.path.join(path, "players", "data") if w.layout == "modern" else os.path.join(path, "playerdata")
+    if os.path.isdir(pdir) and any(f.endswith(".dat") for f in os.listdir(pdir)):
+        assert w.players(), "player files exist but none were found"  # server-made worlds may have none
     if w.level is not None:
         assert w.seed() is not None
 

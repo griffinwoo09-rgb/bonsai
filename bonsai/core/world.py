@@ -24,7 +24,10 @@ VANILLA_DIMENSIONS = {
     "minecraft:the_end": "The End",
 }
 STORAGE_KINDS = ("region", "entities", "poi")
-NEWEST_TESTED_DATA_VERSION = 5023      # Minecraft 26.3
+NEWEST_TESTED_DATA_VERSION = 5141      # Minecraft 26.4.1
+MAX_DATA_VERSION = NEWEST_TESTED_DATA_VERSION
+ANVIL_VERSION = 19133                  # level.dat "version" of 1.2.1+ worlds (.mca region files)
+SUPPORTED_RANGE = "1.2.1 – 26.4.1"
 FIRST_MODERN_CHUNK_VERSION = 2860      # 1.18: chunk "sections" with block_states palettes
 STORAGE_LABELS = {"region": "Terrain", "entities": "Entities", "poi": "Points of interest"}
 
@@ -373,6 +376,55 @@ def looks_like_world(path: str) -> bool:
     return any(os.path.isdir(os.path.join(path, d)) for d in ("region", "dimensions", "playerdata", "players"))
 
 
+class UnsupportedVersion(Exception):
+    """A world or file from a Minecraft version outside SUPPORTED_RANGE."""
+
+
+def version_problem(data_version: int, storage_version: int | None = None) -> str | None:
+    """Why a world/file can't be opened, or None.  ``storage_version`` is level.dat's ``version``."""
+    if data_version > MAX_DATA_VERSION:
+        return (f"It was saved by a newer Minecraft than Bonsai supports (data version {data_version}). "
+                f"Bonsai works with Java Edition {SUPPORTED_RANGE}.")
+    if storage_version is not None and 0 < storage_version < ANVIL_VERSION:
+        return f"It is from before Minecraft 1.2.1. Bonsai works with Java Edition {SUPPORTED_RANGE}."
+    return None
+
+
+def world_problem(data: nbt.Compound) -> str | None:
+    """``data`` is level.dat's ``Data`` compound."""
+    sv = data.get("version")
+    return version_problem(int(data.get("DataVersion", 0)),
+                           int(sv) if sv is not None and sv.tag_id == nbt.TAG_INT else None)
+
+
+def file_problem(path: str) -> str | None:
+    """Version check for a single NBT / region file opened on its own."""
+    try:
+        if path.lower().endswith((".mca", ".mcc")):
+            r = region.RegionFile(path)
+            newest = 0
+            for n, i in enumerate(r.indices()):
+                if n >= 8:  # a few chunks tell the version; reading all would be slow
+                    break
+                try:
+                    newest = max(newest, int(r.read_chunk(i).get("DataVersion", 0)))
+                except Exception:
+                    continue
+            return version_problem(newest)
+        if path.lower().endswith(".mcr"):
+            return version_problem(0, 1)
+        root = nbt.NBTFile.load(path).root
+    except Exception:
+        return None  # unreadable files are reported by the editor itself
+    if root.tag_id != nbt.TAG_COMPOUND:
+        return None
+    data = root.get("Data")
+    if data is not None and data.tag_id == nbt.TAG_COMPOUND:
+        return world_problem(data)
+    dv = root.get("DataVersion")
+    return version_problem(int(dv)) if dv is not None and dv.tag_id == nbt.TAG_INT else None
+
+
 @dataclass
 class WorldSummary:
     path: str
@@ -400,10 +452,12 @@ def summarize_world(path: str, source: str) -> WorldSummary:
         hard = d.get("difficulty_settings", {}).get("hardcore") if "difficulty_settings" in d else d.get("hardcore")
         modern = os.path.isdir(os.path.join(path, "dimensions", "minecraft", "overworld")) or \
             "singleplayer_uuid" in d
+        problem = world_problem(d)
         return WorldSummary(path, str(d.get("LevelName", os.path.basename(path))), version,
                             int(d.get("DataVersion", 0)), int(d.get("LastPlayed", 0)),
                             int(d["GameType"]) if "GameType" in d else None, bool(hard),
-                            icon if os.path.isfile(icon) else None, source, modern)
+                            icon if os.path.isfile(icon) else None, source, modern,
+                            error="Unsupported version" if problem else None)
     except FileNotFoundError:
         return WorldSummary(path, os.path.basename(path), "", 0, int(os.path.getmtime(path) * 1000), None, False,
                             icon if os.path.isfile(icon) else None, source, error="level.dat is missing")
