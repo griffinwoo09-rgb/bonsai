@@ -1,4 +1,4 @@
-"""Info tab: world details and storage per dimension."""
+"""Info page: world details and storage per dimension."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
@@ -16,7 +16,7 @@ DIFF = ["Peaceful", "Easy", "Normal", "Hard"]
 
 class InfoPage(Page):
     def __init__(self, state):
-        super().__init__(state)
+        super().__init__(state, "World details")
         self.notes = Note("warning", "")
         self.notes.hide()
         self.lay.addWidget(self.notes)
@@ -30,7 +30,8 @@ class InfoPage(Page):
         self.table.setHorizontalHeaderLabels(["Dimension", "Chunks", "Terrain files", "Entity files", "POI files",
                                               "Size"])
         self.table.verticalHeader().hide()
-        self.table.verticalHeader().setDefaultSectionSize(20)
+        self.table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.table.verticalHeader().setDefaultSectionSize(30)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)

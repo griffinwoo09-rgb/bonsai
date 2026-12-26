@@ -19,7 +19,7 @@ from .util import process_pool, worker_count
 
 MODES = {
     "terrain": "Terrain",
-    "inhabited": "Time players spent (InhabitedTime)",
+    "inhabited": "Time visited",
     "status": "Generation status",
     "age": "Last updated",
 }
@@ -90,7 +90,7 @@ def _age_colors(last: np.ndarray, present: np.ndarray, newest: int) -> np.ndarra
     return out
 
 
-def _qimage_rgba(arr: np.ndarray) -> QImage:
+def image_from_rgba(arr: np.ndarray) -> QImage:
     arr = np.ascontiguousarray(arr)
     h, w = arr.shape[:2]
     return QImage(arr.data, w, h, w * 4, QImage.Format.Format_RGBA8888).copy()
@@ -99,7 +99,7 @@ def _qimage_rgba(arr: np.ndarray) -> QImage:
 def _mask_image(mask: np.ndarray, color: QColor, alpha: int) -> QImage:
     out = np.zeros((32, 32, 4), dtype=np.uint8)
     out[mask] = (color.red(), color.green(), color.blue(), alpha)
-    return _qimage_rgba(out)
+    return image_from_rgba(out)
 
 
 class MapCanvas(QWidget):
@@ -438,10 +438,10 @@ class MapCanvas(QWidget):
         empty = res.present & ~drawn.reshape(32, 16, 32, 16).any(axis=(1, 3))
         if empty.any():
             t = theme.current()
-            c = QColor(t.surface3)
+            c = QColor(t.map_unfinished)
             m = np.repeat(np.repeat(empty, 16, axis=0), 16, axis=1)
             rgba[m] = (c.red(), c.green(), c.blue(), 255)
-        return _qimage_rgba(rgba)
+        return image_from_rgba(rgba)
 
     def _meta_image(self, key, t: Tile) -> QImage | None:
         if t.meta is None:
@@ -456,12 +456,12 @@ class MapCanvas(QWidget):
             elif self.mode == "age":
                 arr = _age_colors(m.last_update, m.present, self._newest_update)
             else:  # terrain placeholder while rendering
-                c = QColor(theme.current().surface3)
+                c = QColor(theme.current().map_unfinished)
                 arr = np.zeros((32, 32, 4), dtype=np.uint8)
                 arr[m.present] = (c.red(), c.green(), c.blue(), 200)
             if m.error.any():
                 arr[m.error] = (230, 60, 200, 255)
-            img = _qimage_rgba(arr)
+            img = image_from_rgba(arr)
             t.meta_images[self.mode] = img
         return img
 
@@ -482,8 +482,8 @@ class MapCanvas(QWidget):
         rx0, rz0, rx1, rz1 = self.visible_regions()
         size = 512 * self.scale
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self.scale < 1.0)
-        sel_color = QColor(th.accent)
-        prev_color = QColor(th.danger)
+        sel_color = QColor(th.map_select)
+        prev_color = QColor(th.map_delete)
         for rz in range(rz0, rz1 + 1):
             for rx in range(rx0, rx1 + 1):
                 key = (rx, rz)
@@ -493,7 +493,7 @@ class MapCanvas(QWidget):
                 target = QRectF(tl.x(), tl.y(), size, size)
                 t = self.tiles.get(key)
                 if t is None:
-                    p.fillRect(target, QColor(th.surface2))
+                    p.fillRect(target, QColor(th.map_empty))
                     continue
                 if self.mode == "terrain" and (t.full is not None or t.thumb is not None):
                     if self.scale >= 0.4 and t.full is None and t.packed is not None:
@@ -523,7 +523,7 @@ class MapCanvas(QWidget):
                 if self.selection:
                     img = self._sel_cache.get(key)
                     if img is None:
-                        img = self._sel_cache[key] = _mask_image(self._region_mask(self.selection, key), sel_color, 110)
+                        img = self._sel_cache[key] = _mask_image(self._region_mask(self.selection, key), sel_color, 150)
                     p.drawImage(target, img)
                 p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self.scale < 1.0)
         self._paint_grid(p, rx0, rz0, rx1, rz1)
@@ -536,7 +536,7 @@ class MapCanvas(QWidget):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRect(QRectF(tl.x(), tl.y(), n * 16 * self.scale, n * 16 * self.scale))
         if self._drag_rect is not None:
-            col = QColor(th.danger if self._drag_mode == "remove" else th.accent)
+            col = QColor(th.map_delete if self._drag_mode == "remove" else th.map_select)
             p.setPen(QPen(col, 1.5, Qt.PenStyle.DashLine))
             fill = QColor(col)
             fill.setAlpha(40)

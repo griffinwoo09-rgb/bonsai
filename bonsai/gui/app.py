@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         box = QMessageBox()
         box.setWindowTitle(f"{APP_NAME} hit a problem")
         box.setIcon(QMessageBox.Icon.Critical)
-        box.setText(f"Something unexpected happened: {value}\n\nNo world files were changed by this error.")
+        box.setText(f"Something unexpected happened: {value}\n\nIf a change was running, check the world and restore a backup if needed.")
         box.setDetailedText(text)
         box.exec()
 

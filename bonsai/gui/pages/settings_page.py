@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QGridLayout, QHBoxLayout, Q
 
 from ...core.settings import WorldSettings
 from ..util import num
-from ..widgets import Banner, Card, button, confirm, error, label
+from ..widgets import Note, Section, button, confirm, error, label, pad_numbers
 from .common import Page
 
 GAME_MODES = ["Survival", "Creative", "Adventure", "Spectator"]
@@ -20,23 +20,24 @@ TIMES = [("Sunrise", 0), ("Day", 1000), ("Noon", 6000), ("Sunset", 12000), ("Nig
 def _spin(lo: int, hi: int) -> QSpinBox:
     s = QSpinBox()
     s.setRange(lo, hi)
+    s.setMinimumWidth(76)
     return s
 
 
 class SettingsPage(Page):
     def __init__(self, state):
-        super().__init__(state)
+        super().__init__(state, "World settings")
         self.b_revert = button("Revert", slot=self.load)
         self.b_save = button("Save", kind="primary", slot=self.save)
         self.add_action(self.b_revert)
         self.add_action(self.b_save)
-        self.banner = Banner("warning", "")
+        self.banner = Note("warning", "")
         self.banner.hide()
         self.lay.addWidget(self.banner)
 
         row = QHBoxLayout()
         row.setSpacing(0)
-        gen = Card("General")
+        gen = Section("General")
         g = QGridLayout()
         g.setHorizontalSpacing(12)
         g.setVerticalSpacing(8)
@@ -58,7 +59,7 @@ class SettingsPage(Page):
         gen.add(g)
         row.addWidget(gen, 1)
 
-        wg = Card("World generation & spawn")
+        wg = Section("World generation & spawn")
         g2 = QGridLayout()
         g2.setHorizontalSpacing(12)
         g2.setVerticalSpacing(8)
@@ -84,7 +85,7 @@ class SettingsPage(Page):
 
         row2 = QHBoxLayout()
         row2.setSpacing(0)
-        tw = Card("Time & weather")
+        tw = Section("Time & weather")
         self.clock_grid = QGridLayout()
         self.clock_grid.setHorizontalSpacing(8)
         self.clock_grid.setVerticalSpacing(6)
@@ -107,7 +108,7 @@ class SettingsPage(Page):
         tw.add(g3)
         row2.addWidget(tw, 1)
 
-        rules = Card("Game rules", fill=True)
+        rules = Section("Game rules", fill=True)
         self.rule_filter = QLineEdit()
         self.rule_filter.setPlaceholderText("Filter rules…")
         self.rule_filter.setClearButtonEnabled(True)
@@ -116,6 +117,7 @@ class SettingsPage(Page):
         self.rules = QTableWidget(0, 2)
         self.rules.setHorizontalHeaderLabels(["Rule", "Value"])
         self.rules.verticalHeader().hide()
+        self.rules.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.rules.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.rules.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
         self.rules.horizontalHeader().resizeSection(1, 130)
@@ -193,12 +195,13 @@ class SettingsPage(Page):
             quick = QHBoxLayout()
             for text, t in TIMES:
                 b = button(text, kind="flat")
-                b.setStyleSheet("padding: 1px 6px;")
+                b.setStyleSheet("padding: 1px 4px;")
                 b.clicked.connect(lambda _c=False, s=sp, t=t: s.setValue((s.value() // 24000) * 24000 + t))
                 quick.addWidget(b)
             qw = QWidget()
             qw.setLayout(quick)
             self.clock_grid.addWidget(qw, r * 2 + 1, 1, 1, 3)
+        pad_numbers(self)
         self.raining.setChecked(bool(ws.weather("raining")))
         self.thundering.setChecked(bool(ws.weather("thundering")))
         self.rain_time.setValue(ws.weather("rain_time"))

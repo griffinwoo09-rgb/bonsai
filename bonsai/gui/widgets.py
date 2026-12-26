@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
-                               QProgressBar, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractSpinBox, QButtonGroup, QDialog, QDialogButtonBox, QFrame, QGridLayout,
+                               QHBoxLayout, QLabel, QMessageBox, QPushButton, QStackedWidget, QToolButton,
+                               QVBoxLayout, QWidget)
 
 from . import icons, theme
 
@@ -52,62 +53,30 @@ def hline() -> QFrame:
 
 
 class Section(QWidget):
-    """A flat panel section: small uppercase title (optionally collapsible) and a body."""
+    """A flat panel section: a title and a body."""
 
-    def __init__(self, title: str = "", collapsible: bool = False, expanded: bool = True, fill: bool = False,
-                 margins=(10, 6, 10, 10)):
+    def __init__(self, title: str = "", fill: bool = False, margins=(18, 8, 18, 16)):
         super().__init__()
-        self.outer = QVBoxLayout(self)
-        self.outer.setContentsMargins(0, 0, 0, 0)
-        self.outer.setSpacing(0)
-        self.head_actions = QHBoxLayout()
-        self.head_actions.setSpacing(2)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
         if title:
-            head = QHBoxLayout()
-            head.setContentsMargins(margins[0] - 4 if collapsible else margins[0], 6, margins[2] - 4, 2)
-            if collapsible:
-                self.toggle = QToolButton()
-                self.toggle.setObjectName("SectionToggle")
-                self.toggle.setText(title.upper())
-                self.toggle.setCheckable(True)
-                self.toggle.setChecked(expanded)
-                self.toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-                self.toggle.setArrowType(Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow)
-                self.toggle.toggled.connect(self._toggled)
-                head.addWidget(self.toggle)
-            else:
-                self.toggle = None
-                head.addWidget(label(title.upper(), "SectionTitle"))
-            head.addStretch(1)
-            head.addLayout(self.head_actions)
-            self.outer.addLayout(head)
-        self.content = QWidget()
-        self.body = QVBoxLayout(self.content)
-        self.body.setContentsMargins(margins[0], margins[1], margins[2], margins[3])
-        self.body.setSpacing(6)
-        self.outer.addWidget(self.content, 1 if fill else 0)
+            head = label(title, "SectionTitle")
+            head.setContentsMargins(margins[0], 14, margins[2], 2)
+            outer.addWidget(head)
+        content = QWidget()
+        self.body = QVBoxLayout(content)
+        self.body.setContentsMargins(*margins)
+        self.body.setSpacing(10)
+        outer.addWidget(content, 1 if fill else 0)
         if not fill:
-            self.outer.addStretch(0)
-        if title and collapsible and not expanded:
-            self.content.hide()
-
-    def _toggled(self, on: bool) -> None:
-        self.toggle.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
-        self.content.setVisible(on)
+            outer.addStretch(1)
 
     def add(self, w) -> None:
         if isinstance(w, QWidget):
             self.body.addWidget(w)
         else:
             self.body.addLayout(w)
-
-
-# Older pages used "Card"; it is the same flat section now.
-class Card(Section):
-    def __init__(self, title: str = "", subtitle: str = "", parent=None, margins=(10, 6, 10, 10), fill: bool = False):
-        super().__init__(title, fill=fill, margins=margins)
-        if subtitle:
-            self.body.addWidget(label(subtitle, "Muted", wrap=True))
 
 
 class KeyValues(QWidget):
@@ -117,8 +86,8 @@ class KeyValues(QWidget):
         super().__init__()
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
-        self.grid.setHorizontalSpacing(14)
-        self.grid.setVerticalSpacing(3)
+        self.grid.setHorizontalSpacing(24)
+        self.grid.setVerticalSpacing(8)
         self.grid.setColumnStretch(1, 1)
 
     def set_rows(self, rows: list[tuple[str, str]]) -> None:
@@ -133,7 +102,7 @@ class KeyValues(QWidget):
 
 
 class Note(QFrame):
-    """A slim inline message with a coloured left edge."""
+    """An inline message; warnings and errors get a coloured outline."""
     action = Signal()
 
     def __init__(self, kind: str = "warning", text: str = "", action_text: str = ""):
@@ -141,7 +110,7 @@ class Note(QFrame):
         self.setObjectName("Note")
         self.setProperty("kind", kind)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(10, 6, 8, 6)
+        lay.setContentsMargins(14, 10, 12, 10)
         self.text = label(text, wrap=True)
         self.text.setTextFormat(Qt.TextFormat.RichText)
         lay.addWidget(self.text, 1)
@@ -155,45 +124,6 @@ class Note(QFrame):
         self.text.setText(text)
 
 
-Banner = Note
-
-
-class ProgressStrip(QWidget):
-    cancel_clicked = Signal()
-
-    def __init__(self):
-        super().__init__()
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(8)
-        self.text = label("", "Muted")
-        lay.addWidget(self.text)
-        self.bar = QProgressBar()
-        self.bar.setFixedHeight(6)
-        self.bar.setTextVisible(False)
-        lay.addWidget(self.bar, 1)
-        self.cancel = button("Stop", kind="flat")
-        self.cancel.clicked.connect(self.cancel_clicked)
-        lay.addWidget(self.cancel)
-        self.hide()
-
-    def start(self, text: str, cancellable: bool = True) -> None:
-        self.text.setText(text)
-        self.bar.setRange(0, 0)
-        self.cancel.setVisible(cancellable)
-        self.show()
-
-    def update_progress(self, done: int, total: int, text: str = "") -> None:
-        if total > 0:
-            self.bar.setRange(0, total)
-            self.bar.setValue(done)
-        if text:
-            self.text.setText(text)
-
-    def finish(self) -> None:
-        self.hide()
-
-
 def confirm(parent, title: str, text: str, ok_text: str = "Continue", danger: bool = False,
             detail: str = "") -> bool:
     box = QMessageBox(parent)
@@ -203,7 +133,10 @@ def confirm(parent, title: str, text: str, ok_text: str = "Continue", danger: bo
     if detail:
         box.setInformativeText(detail)
     ok = box.addButton(ok_text, QMessageBox.ButtonRole.AcceptRole)
-    box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+    ok.setProperty("kind", "danger-solid" if danger else "primary")
+    cancel = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+    if danger:
+        box.setDefaultButton(cancel)
     box.exec()
     return box.clickedButton() is ok
 
@@ -222,14 +155,20 @@ def info(parent, title: str, text: str) -> None:
     QMessageBox.information(parent, title, text)
 
 
+def pad_numbers(root: QWidget) -> None:
+    """Qt style sheets can't pad the text of a spin box, so do it on the field inside."""
+    for box in root.findChildren(QAbstractSpinBox):
+        box.lineEdit().setTextMargins(5, 0, 0, 0)
+
+
 class FormDialog(QDialog):
     def __init__(self, parent, title: str, ok_text: str = "OK"):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setMinimumWidth(380)
         self.lay = QVBoxLayout(self)
-        self.lay.setContentsMargins(14, 12, 14, 12)
-        self.lay.setSpacing(8)
+        self.lay.setContentsMargins(20, 18, 20, 16)
+        self.lay.setSpacing(12)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         okb = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
         okb.setText(ok_text)
@@ -238,10 +177,31 @@ class FormDialog(QDialog):
         self.buttons.rejected.connect(self.reject)
 
     def finish_layout(self) -> None:
+        pad_numbers(self)
         self.lay.addStretch(1)
         self.lay.addWidget(self.buttons)
 
 
-def spacer_policy(w: QWidget) -> QWidget:
-    w.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-    return w
+class Segments(QWidget):
+    """A row of mutually exclusive buttons that switches the pages of a stack."""
+
+    def __init__(self, stack: QStackedWidget, titles: list[str]):
+        super().__init__()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        for i, text in enumerate(titles):
+            b = button(text, kind="segment")
+            b.setCheckable(True)
+            b.setChecked(i == 0)
+            self.group.addButton(b, i)
+            lay.addWidget(b)
+        lay.addStretch(1)
+        self.group.idClicked.connect(stack.setCurrentIndex)
+        self.stack = stack
+
+    def show_index(self, i: int) -> None:
+        self.group.button(i).setChecked(True)
+        self.stack.setCurrentIndex(i)

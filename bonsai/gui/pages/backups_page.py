@@ -1,4 +1,4 @@
-"""Backups tab: every backup of the open world, restore, and how long automatic ones are kept."""
+"""Backups page: every backup of the open world, restore, and how long automatic ones are kept."""
 from __future__ import annotations
 
 import os
@@ -17,7 +17,7 @@ from .common import Page
 
 class BackupsPage(Page):
     def __init__(self, state):
-        super().__init__(state)
+        super().__init__(state, "Backups")
         self.b_zip = button("Back up now", kind="primary", slot=lambda: self.backup_now())
         self.add_action(self.b_zip)
 
@@ -25,7 +25,8 @@ class BackupsPage(Page):
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Made", "Why", "Size", "Deleted"])
         self.table.verticalHeader().hide()
-        self.table.verticalHeader().setDefaultSectionSize(22)
+        self.table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.table.verticalHeader().setDefaultSectionSize(30)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
@@ -50,6 +51,8 @@ class BackupsPage(Page):
         lst.add(act)
         lst.add(label("Restoring puts the world back exactly as it was in the backup. The world is backed up "
                       "first, so a restore can be undone too.", "Faint", wrap=True))
+        lst.body.setStretchFactor(self.table, 1000)
+        lst.body.addStretch(1)  # keeps the rest together while there is no table
         self.lay.addWidget(lst, 1)
         self.lay.addWidget(hline())
 

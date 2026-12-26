@@ -75,6 +75,9 @@ _P = {
     "entity": '<rect x="6" y="3" width="12" height="9" rx="2"/><path d="M9 7h.01M15 7h.01"/><path d="M8 12v8M16 12v8M12 12v6"/>',
     "chart": '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
     "broom": '<path d="M14 4l6 6M12.5 8.5l3 3"/><path d="M11 10L4 17l3 3 7-7"/><path d="M7.5 13.5l3 3"/>',
+    "image": '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/>'
+             '<path d="M4 17.5l5-4.5 3.5 3 3-2.5 4.5 4"/>',
+    "pulse": '<path d="M2.5 12h4l3-7 5 14 3-7h4"/>',
     "restore": '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
     "zip": '<path d="M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/>'
            '<path d="M10 3v2h2v2h-2v2h2v2h-2v3h2"/>',

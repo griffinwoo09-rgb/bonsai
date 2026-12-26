@@ -1,24 +1,25 @@
-"""Main window: menu bar, worlds panel, tabbed workspace and status bar."""
+"""Main window: navigation rail, worlds screen, world pages and status bar."""
 from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QByteArray, QRect, Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar,
-                               QPushButton, QSplitter, QStackedWidget, QStatusBar, QTabWidget, QVBoxLayout,
-                               QWidget)
+                               QPushButton, QStackedWidget, QStatusBar, QTabWidget, QVBoxLayout, QWidget)
 
-from .. import APP_NAME, __version__
+from .. import APP_NAME, DISCLAIMER, __version__
+from ..core import updates
 from ..core.world import SUPPORTED_RANGE, UnsupportedVersion, looks_like_world
 from . import icons, theme
 from .state import AppState
-from .widgets import confirm, error
+from .widgets import button, confirm, error, label, pad_numbers
 from .worlds_panel import WorldsPanel
 
-TABS = [("map", "Map"), ("nbt", "NBT"), ("players", "Players"), ("settings", "World settings"),
-        ("tools", "Tools"), ("backups", "Backups"), ("info", "Info")]
-ALIASES = {"prune": "map", "overview": "info", "home": "map"}
+TABS = [("map", "Map", "map"), ("health", "Health", "pulse"), ("players", "Players", "players"),
+        ("settings", "World settings", "settings"), ("nbt", "NBT", "nbt"), ("tools", "Tools", "tools"),
+        ("backups", "Backups", "backups"), ("info", "Details", "info")]
+ALIASES = {"prune": "map", "overview": "info"}
 
 
 class MainWindow(QMainWindow):
@@ -27,29 +28,35 @@ class MainWindow(QMainWindow):
         self.state = state
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(icons.logo_icon())
-        self.setMinimumSize(880, 540)
+        self.setMinimumSize(980, 560)
 
-        from .pages import (BackupsPage, InfoPage, MapPage, NbtPage, PlayersPage, SettingsPage, ToolsPage)
-        self.pages = {"map": MapPage(state), "nbt": NbtPage(state), "players": PlayersPage(state),
-                      "settings": SettingsPage(state), "tools": ToolsPage(state), "backups": BackupsPage(state),
-                      "info": InfoPage(state)}
+        from .pages import (BackupsPage, HealthPage, InfoPage, MapPage, NbtPage, PlayersPage, SettingsPage,
+                            ToolsPage)
+        self.pages = {"map": MapPage(state), "health": HealthPage(state), "nbt": NbtPage(state),
+                      "players": PlayersPage(state), "settings": SettingsPage(state), "tools": ToolsPage(state),
+                      "backups": BackupsPage(state), "info": InfoPage(state)}
         self.worlds = WorldsPanel(state)
         self.worlds.open_requested.connect(self.open_world)
+        self.worlds.open_file_requested.connect(self.open_nbt_file)
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
-        for key, title in TABS:
+        self.tabs.tabBar().hide()  # the rail switches pages
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.worlds)
+        self.stack.addWidget(self.tabs)
+        rail = self._build_rail()
+        for key, title, _icon in TABS:
             self.tabs.addTab(self.pages[key], title)
         self.tabs.currentChanged.connect(self._tab_changed)
-        self.stack = QStackedWidget()
-        self.stack.addWidget(self._welcome())
-        self.stack.addWidget(self.tabs)
-        self.split = QSplitter(Qt.Orientation.Horizontal)
-        self.split.addWidget(self.worlds)
-        self.split.addWidget(self.stack)
-        self.split.setStretchFactor(0, 0)
-        self.split.setStretchFactor(1, 1)
-        self.split.setCollapsible(1, False)
-        self.setCentralWidget(self.split)
+        self.stack.currentChanged.connect(lambda _i: self._sync_rail())
+        body = QWidget()
+        lay = QHBoxLayout(body)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        lay.addWidget(rail)
+        lay.addWidget(self.stack, 1)
+        self.setCentralWidget(body)
+        pad_numbers(self)
         self._build_menu()
         self._build_status()
         state.world_changed.connect(self._world_changed)
@@ -64,6 +71,69 @@ class MainWindow(QMainWindow):
         self._place_window()
         QTimer.singleShot(0, self.worlds.refresh)
         QTimer.singleShot(2000, self._expire_backups)
+        QTimer.singleShot(4000, self._check_updates)
+
+    def _build_rail(self) -> QWidget:
+        rail = QWidget()
+        rail.setObjectName("Rail")
+        rail.setFixedWidth(184)
+        lay = QVBoxLayout(rail)
+        lay.setContentsMargins(10, 12, 10, 10)
+        lay.setSpacing(2)
+        self.nav: dict[str, QPushButton] = {}
+
+        def nav(key, text, icon_name, slot):
+            b = button(text, icon_name, kind="nav", slot=slot, icon_color=theme.current().muted)
+            b.setIconSize(QSize(18, 18))
+            b.setCheckable(True)
+            self.nav[key] = b
+            lay.addWidget(b)
+
+        nav("worlds", "All worlds", "home", self.show_worlds)
+        lay.addSpacing(16)
+        self.rail_world = label("", "RailWorld", wrap=True)
+        self.rail_world.setContentsMargins(10, 0, 6, 0)
+        self.rail_version = label("", "Muted")
+        self.rail_version.setContentsMargins(10, 0, 6, 8)
+        lay.addWidget(self.rail_world)
+        lay.addWidget(self.rail_version)
+        for key, title, icon_name in TABS:
+            nav(key, title, icon_name, lambda _c=False, k=key: self.show_page(k))
+        lay.addStretch(1)
+        self.update_link = button("", kind="flat", slot=lambda: QDesktopServices.openUrl(QUrl(updates.RELEASES_URL)))
+        self.update_link.hide()
+        lay.addWidget(self.update_link)
+        return rail
+
+    def _sync_rail(self) -> None:
+        home = self.stack.currentWidget() is self.worlds
+        current = "worlds" if home else TABS[self.tabs.currentIndex()][0]
+        for key, b in self.nav.items():
+            b.setChecked(key == current)
+
+    def show_worlds(self) -> None:
+        self.stack.setCurrentWidget(self.worlds)
+        self._sync_rail()
+
+    def _check_updates(self, asked: bool = False) -> None:
+        """At most once a day (or when asked): is there a newer release?  Nothing is downloaded."""
+        from .util import run_task
+        if not asked and not self.state.update_check_due():
+            return
+
+        def done(version):
+            self.state.update_checked()
+            if version:
+                self.update_link.setText(f"Get version {version}")
+                self.update_link.setToolTip("Opens the download page in your browser")
+                self.update_link.show()
+            if asked:
+                self.state.status.emit(f"Bonsai {version} is available" if version else
+                                       f"Bonsai {__version__} is the latest version")
+
+        run_task(lambda _ctx: updates.newer_release(__version__), on_done=done,
+                 on_error=lambda _m, _tb: asked and self.state.status.emit("Could not check for updates. "
+                                                                           "Are you online?"))
 
     def _expire_backups(self) -> None:
         """Delete expired automatic backups of every world, in the background."""
@@ -73,30 +143,6 @@ class MainWindow(QMainWindow):
         run_task(lambda _ctx: backup.expire_all_auto_backups(days, root),
                  on_done=lambda n: n and self.state.world_modified.emit("backups"))
 
-    def _welcome(self) -> QWidget:
-        """Shown while no world is open."""
-        from .widgets import button, label
-        w = QWidget()
-        w.setObjectName("Page")
-        lay = QVBoxLayout(w)
-        lay.addStretch(2)
-        logo = QLabel()
-        logo.setPixmap(icons.logo_icon().pixmap(64, 64))
-        lay.addWidget(logo, 0, Qt.AlignmentFlag.AlignHCenter)
-        title = label(f"Welcome to {APP_NAME}")
-        title.setStyleSheet("font-size: 20px; font-weight: 600;")
-        lay.addWidget(title, 0, Qt.AlignmentFlag.AlignHCenter)
-        lay.addWidget(label("Pick a world on the left to get started.", "Muted"), 0, Qt.AlignmentFlag.AlignHCenter)
-        row = QHBoxLayout()
-        row.addStretch(1)
-        row.addWidget(button("Open a world folder…", kind="primary", slot=self.open_world_dialog))
-        row.addWidget(button("Open an NBT file…", slot=self.open_nbt_file))
-        row.addStretch(1)
-        lay.addSpacing(10)
-        lay.addLayout(row)
-        lay.addStretch(3)
-        return w
-
     # -- layout ------------------------------------------------------------------------
     def _place_window(self) -> None:
         """Fit the window to the screen it opens on (restoring the last size if it still fits)."""
@@ -105,20 +151,14 @@ class MainWindow(QMainWindow):
             g = self.frameGeometry()
             screens = [s.availableGeometry() for s in QGuiApplication.screens()]
             if any(s.contains(g.topLeft()) and s.contains(g.bottomRight()) for s in screens):
-                sizes = self.state.settings.value("split")
-                if isinstance(sizes, list) and len(sizes) == 2:
-                    self.split.setSizes([int(x) for x in sizes])
-                else:
-                    self.split.setSizes([250, 1000])
                 return
         screen = QGuiApplication.screenAt(self.cursor().pos()) or QGuiApplication.primaryScreen()
         avail = screen.availableGeometry()
         w = min(int(avail.width() * 0.86), 1680)
         h = min(int(avail.height() * 0.86), 1040)
-        w, h = max(w, min(880, avail.width())), max(h, min(540, avail.height()))
+        w, h = max(w, min(980, avail.width())), max(h, min(560, avail.height()))
         self.resize(w, h)
         self.move(avail.x() + (avail.width() - w) // 2, avail.y() + (avail.height() - h) // 2)
-        self.split.setSizes([250, w - 250])
 
     def _build_menu(self) -> None:
         mb = self.menuBar()
@@ -137,11 +177,17 @@ class MainWindow(QMainWindow):
         w.addSeparator()
         self.world_actions.append(self._act(w, "Close world", self.close_world, "Ctrl+W"))
         v = mb.addMenu("&View")
-        for i, (key, title) in enumerate(TABS):
+        self._act(v, "All worlds", self.show_worlds, "Ctrl+0")
+        for i, (key, title, _icon) in enumerate(TABS):
             self._act(v, title, lambda _c=False, k=key: self.show_page(k), f"Ctrl+{i + 1}")
         v.addSeparator()
-        self._act(v, "Rescan installations", self.worlds.refresh)
+        self._act(v, "Rescan installations", lambda: self.worlds.refresh())
         h = mb.addMenu("&Help")
+        self._act(h, "Check for updates now", lambda: self._check_updates(asked=True))
+        auto = self._act(h, "Check for updates daily", lambda on: setattr(self.state, "check_updates", on))
+        auto.setCheckable(True)
+        auto.setChecked(self.state.check_updates)
+        h.addSeparator()
         self._act(h, f"About {APP_NAME}", self.about)
 
     def _act(self, menu, text, slot, shortcut=None) -> QAction:
@@ -154,6 +200,7 @@ class MainWindow(QMainWindow):
 
     def _build_status(self) -> None:
         sb = QStatusBar()
+        sb.setContentsMargins(12, 0, 0, 0)
         self.setStatusBar(sb)
         self.msg = QLabel("")
         sb.addWidget(self.msg, 1)
@@ -166,16 +213,14 @@ class MainWindow(QMainWindow):
         self.stop.setProperty("kind", "flat")
         self.stop.clicked.connect(self.state.cancel_task)
         self.lock_label = QLabel("")
-        self.path_label = QLabel("")
-        self.path_label.setObjectName("Faint")
-        for wdg in (self.busy_label, self.bar, self.stop, self.lock_label, self.path_label):
+        for wdg in (self.busy_label, self.bar, self.stop, self.lock_label):
             sb.addPermanentWidget(wdg)
         self._busy("")
 
     # -- background work feedback -------------------------------------------------------------
-    def _busy(self, label: str) -> None:
-        on = bool(label)
-        self.busy_label.setText(label)
+    def _busy(self, text: str) -> None:
+        on = bool(text)
+        self.busy_label.setText(text)
         self.bar.setRange(0, 0)
         for wdg in (self.busy_label, self.bar, self.stop):
             wdg.setVisible(on)
@@ -194,38 +239,43 @@ class MainWindow(QMainWindow):
         key = ALIASES.get(key, key)
         self.stack.setCurrentWidget(self.tabs)  # e.g. an NBT file opened without a world
         self.tabs.setCurrentWidget(self.pages[key])
+        self._sync_rail()
 
     def _tab_changed(self, i: int) -> None:
+        self._sync_rail()
         page = self.tabs.widget(i)
         if hasattr(page, "activated"):
             page.activated()
 
     def _world_changed(self, world) -> None:
         has = world is not None
-        for i, (key, _t) in enumerate(TABS):
+        for i, (key, _title, _icon) in enumerate(TABS):
             self.tabs.setTabEnabled(i, has or key == "nbt")
+            self.nav[key].setEnabled(has or key == "nbt")
         for a in self.world_actions:
             a.setEnabled(has)
         if has:
-            if self.tabs.currentWidget() is self.pages["nbt"] and not self.pages["nbt"].tabs.count():
-                self.show_page("map")
-            elif not self.tabs.isTabEnabled(self.tabs.currentIndex()):
-                self.show_page("map")
+            self.show_page("map")
         else:
             self.tabs.setCurrentWidget(self.pages["nbt"])
-            self.stack.setCurrentIndex(0)
+            self.show_worlds()
         self.worlds.mark_open()
         self._refresh_title()
 
     def _refresh_title(self) -> None:
         w = self.state.world
+        self.rail_world.setVisible(w is not None)
+        self.rail_version.setVisible(w is not None)
         if w is None:
             self.setWindowTitle(APP_NAME)
-            self.path_label.setText("")
             self.lock_label.setText("")
             return
-        self.setWindowTitle(f"{w.name}  –  {w.version_name}  –  {APP_NAME}")
-        self.path_label.setText(w.path)
+        self.setWindowTitle(f"{w.name} – {APP_NAME}")
+        # long names wrap to two lines at most
+        name = w.name if len(w.name) <= 34 else w.name[:33] + "…"
+        self.rail_world.setText(name)
+        self.rail_world.setToolTip(w.path)
+        self.rail_version.setText(w.version_name)
         self._check_lock()
 
     def _check_lock(self) -> None:
@@ -234,7 +284,7 @@ class MainWindow(QMainWindow):
             return
         locked = w.is_locked()
         t = theme.current()
-        self.lock_label.setText("open in Minecraft – read only" if locked else "")
+        self.lock_label.setText("This world is open in Minecraft, so it can’t be changed" if locked else "")
         self.lock_label.setStyleSheet(f"color: {t.warning};")
 
     # -- actions ------------------------------------------------------------------------------
@@ -254,6 +304,7 @@ class MainWindow(QMainWindow):
 
     def open_world(self, path: str) -> None:
         if self.state.world is not None and os.path.normcase(self.state.world.path) == os.path.normcase(path):
+            self.show_page("map")
             return
         if self.state.writer:
             error(self, "Busy", self.state.busy_message())
@@ -280,11 +331,12 @@ class MainWindow(QMainWindow):
         box.setWindowTitle("Back up this world?")
         box.setIcon(QMessageBox.Icon.Question)
         box.setText(f"Make a backup of “{w.name}” before you change anything?")
-        box.setInformativeText("If something goes wrong, you can put the world back from the Backups tab.")
+        box.setInformativeText("If something goes wrong, you can put the world back from the Backups page.")
         yes = box.addButton("Back up", QMessageBox.ButtonRole.AcceptRole)
+        yes.setProperty("kind", "primary")
         box.addButton("Not now", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(yes)
-        never = QCheckBox("Don't ask again (change this on the Backups tab)")
+        never = QCheckBox("Don't ask again (change this on the Backups page)")
         box.setCheckBox(never)
         box.exec()
         if never.isChecked():
@@ -329,7 +381,9 @@ class MainWindow(QMainWindow):
             self, f"About {APP_NAME}",
             f"<b>{APP_NAME} {__version__}</b><br>World editor and pruner for Minecraft: Java Edition.<br><br>"
             f"Works with Java Edition {SUPPORTED_RANGE}.<br><br>"
-            "Worlds are backed up before every change and can be restored from the Backups tab.")
+            "Worlds are backed up before every change and can be restored from the Backups page.<br><br>"
+            f"{DISCLAIMER}<br><br>"
+            f"<a href='{updates.REPO_URL}'>Source code, licence and third-party notices</a>")
 
     def closeEvent(self, ev) -> None:
         if self.state.writer:
@@ -345,7 +399,6 @@ class MainWindow(QMainWindow):
             ev.ignore()
             return
         self.state.settings.setValue("geometry", self.saveGeometry())
-        self.state.settings.setValue("split", self.split.sizes())
         from .util import shutdown_pool
         shutdown_pool()
         ev.accept()

@@ -293,6 +293,7 @@ class NbtEditor(QWidget):
         self.b_save = tool_button("save", "Save (Ctrl+S)", self.save)
         self.b_undo = tool_button("undo", "Undo (Ctrl+Z)", self.undo)
         self.b_redo = tool_button("redo", "Redo (Ctrl+Y)", self.redo)
+        bar.setSpacing(0)
         self.b_add = tool_button("plus", "Add tag (Insert)")
         self.b_add.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.add_menu = QMenu(self)
@@ -312,7 +313,7 @@ class NbtEditor(QWidget):
                   self.b_up, self.b_down, None, self.b_copy, self.b_paste, self.b_snbt, None, self.b_exp, self.b_col):
             if w is None:
                 sep = QLabel()
-                sep.setFixedSize(10, 20)
+                sep.setFixedSize(8, 20)
                 bar.addWidget(sep)
             else:
                 bar.addWidget(w)
@@ -321,7 +322,8 @@ class NbtEditor(QWidget):
         self.search.setPlaceholderText("Find name or value…  (Ctrl+F)")
         self.search.setClearButtonEnabled(True)
         self.search.addAction(icons.icon("search"), QLineEdit.ActionPosition.LeadingPosition)
-        self.search.setFixedWidth(260)
+        self.search.setMinimumWidth(90)
+        self.search.setMaximumWidth(260)
         self.search.returnPressed.connect(lambda: self.find_next(1))
         self.search.textChanged.connect(self._search_changed)
         bar.addWidget(self.search)
@@ -330,7 +332,7 @@ class NbtEditor(QWidget):
         bar.addWidget(self.b_prev)
         bar.addWidget(self.b_next)
         self.match_label = label("", "Muted")
-        self.match_label.setMinimumWidth(60)
+        self.match_label.setMinimumWidth(0)
         bar.addWidget(self.match_label)
         lay.addLayout(bar)
 

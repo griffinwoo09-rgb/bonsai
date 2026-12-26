@@ -1,13 +1,14 @@
-"""Tools tab: entity cleaner, block statistics, biomes, block replacement, housekeeping."""
+"""Tools page: entity cleaner, block statistics, biomes, block replacement, housekeeping."""
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QCompleter, QGridLayout, QHBoxLayout,
-                               QHeaderView, QRadioButton, QTableWidget, QTableWidgetItem, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QCompleter, QHBoxLayout,
+                               QHeaderView, QRadioButton, QStackedWidget, QTableWidget, QTableWidgetItem,
+                               QWidget)
 
 from ...core import edits, render
 from ..util import num
-from ..widgets import Section, button, confirm, error, hline, label
+from ..widgets import Section, Segments, button, confirm, error, hline, label
 from .common import Page
 
 
@@ -27,7 +28,8 @@ def _table(headers: list[str]) -> QTableWidget:
     t = QTableWidget(0, len(headers))
     t.setHorizontalHeaderLabels(headers)
     t.verticalHeader().hide()
-    t.verticalHeader().setDefaultSectionSize(20)
+    t.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    t.verticalHeader().setDefaultSectionSize(30)
     t.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
     for c in range(1, len(headers)):
         t.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
@@ -36,11 +38,19 @@ def _table(headers: list[str]) -> QTableWidget:
     return t
 
 
+def _left(w: QWidget) -> QHBoxLayout:
+    row = QHBoxLayout()
+    row.addWidget(w)
+    row.addStretch(1)
+    return row
+
+
 class ToolsPage(Page):
     def __init__(self, state):
-        super().__init__(state)
+        super().__init__(state, "Tools")
         scope = QHBoxLayout()
-        scope.setContentsMargins(6, 4, 6, 4)
+        scope.setContentsMargins(18, 4, 18, 4)
+        scope.setSpacing(12)
         scope.addWidget(label("Dimension"))
         self.dim = QComboBox()
         self.dim.setMinimumWidth(160)
@@ -56,14 +66,17 @@ class ToolsPage(Page):
         scope.addWidget(self.r_sel)
         scope.addStretch(1)
         self.lay.addLayout(scope)
-        self.lay.addWidget(hline())
 
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(0)
-        grid.setVerticalSpacing(0)
+        stack = QStackedWidget()
+        self.tasks = Segments(stack, ["Entities", "Count blocks", "Replace blocks", "Biomes", "Clean up"])
+        self.tasks.setContentsMargins(14, 0, 14, 0)
+        self.lay.addWidget(self.tasks)
+        self.lay.addWidget(hline())
+        self.lay.addWidget(stack, 1)
         table = render.color_table()
 
-        ent = Section("Entities", fill=True)
+        ent = Section(fill=True)
+        ent.add(label("Count what lives in this area, then tick the types to remove.", "Muted", wrap=True))
         er = QHBoxLayout()
         self.b_scan = button("Count", slot=self.scan_entities)
         er.addWidget(self.b_scan)
@@ -81,10 +94,11 @@ class ToolsPage(Page):
         ent.add(self.ent_table)
         self.b_remove_ent = button("Remove ticked types", kind="danger", slot=self.remove_entities)
         self.b_remove_ent.setEnabled(False)
-        ent.add(self.b_remove_ent)
-        grid.addWidget(ent, 0, 0)
+        ent.add(_left(self.b_remove_ent))
+        stack.addWidget(ent)
 
-        stats = Section("Block statistics", fill=True)
+        stats = Section(fill=True)
+        stats.add(label("See which blocks this area is made of.", "Muted"))
         sr = QHBoxLayout()
         self.b_stats = button("Count", slot=self.count_blocks)
         sr.addWidget(self.b_stats)
@@ -95,9 +109,9 @@ class ToolsPage(Page):
         self.stats_table = _table(["Block", "Count", "%"])
         self.stats_table.setSortingEnabled(True)
         stats.add(self.stats_table)
-        grid.addWidget(stats, 0, 1)
+        stack.addWidget(stats)
 
-        bio = Section("Biomes")
+        bio = Section()
         self.r_set = QRadioButton("Set the whole area to")
         self.r_rep = QRadioButton("Replace")
         self.r_set.setChecked(True)
@@ -125,9 +139,9 @@ class ToolsPage(Page):
         b3.addWidget(label("You can also type a modded biome's id.", "Faint"), 1)
         b3.addWidget(self.b_bio)
         bio.add(b3)
-        grid.addWidget(bio, 1, 0)
 
-        blk = Section("Replace blocks")
+        blk = Section()
+        blk.add(label("Swap one kind of block for another.", "Muted"))
         k1 = QHBoxLayout()
         k1.addWidget(label("Find"))
         self.blk_from = _combo(table.block_ids())
@@ -148,19 +162,22 @@ class ToolsPage(Page):
         self.b_blk = button("Replace", kind="primary", slot=self.apply_blocks)
         k3.addWidget(self.b_blk)
         blk.add(k3)
-        grid.addWidget(blk, 1, 1)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
-        holder = QWidget()
-        holder.setLayout(grid)
-        self.lay.addWidget(holder, 1)
-        self.lay.addWidget(hline())
-        house = QHBoxLayout()
-        house.setContentsMargins(10, 6, 10, 6)
-        house.addWidget(label("Empty region files (they hold no chunks and are safe to remove)", "Muted"), 1)
+        house = Section()
+        house.add(label("Empty region files hold no chunks and are safe to remove. Minecraft sometimes leaves "
+                        "them behind.", "Muted", wrap=True))
         self.b_empty = button("Remove empty region files", slot=self.remove_empty)
-        house.addWidget(self.b_empty)
-        self.lay.addLayout(house)
+        house.add(_left(self.b_empty))
+        for w in (blk, bio, house):
+            w.setMaximumWidth(720)
+            stack.addWidget(w)
+
+    def show_entities(self, dim_id: str) -> None:
+        """Entity cleaning, limited to what is selected on the map."""
+        self.dim.setCurrentIndex(self.dim.findData(dim_id))
+        self._scope_changed()
+        self.r_sel.setChecked(True)
+        self.tasks.show_index(0)
+        self.scan_entities()
 
     # -- scope -----------------------------------------------------------------------------
     def on_world(self, world) -> None:

@@ -10,6 +10,7 @@ Every change to a world goes through :meth:`AppState.change`, which
 from __future__ import annotations
 
 import os
+import time
 
 from PySide6.QtCore import QObject, QSettings, Signal
 
@@ -32,6 +33,7 @@ class AppState(QObject):
         self.world: World | None = None
         self.settings = QSettings("Bonsai", "Bonsai")
         self.map_selection: dict[str, set[tuple[int, int]]] = {}
+        self.clip = None                     # transfer.Clip | None: chunks copied for another world
         self.writer: str | None = None
         self.task = None
         self.last_backup: str | None = None
@@ -77,6 +79,24 @@ class AppState(QObject):
     @ask_backup_on_open.setter
     def ask_backup_on_open(self, v: bool) -> None:
         self.settings.setValue("ask_backup_on_open", "true" if v else "false")
+
+    @property
+    def check_updates(self) -> bool:
+        return str(self._get("check_updates", "true")).lower() == "true"
+
+    @check_updates.setter
+    def check_updates(self, v: bool) -> None:
+        self.settings.setValue("check_updates", "true" if v else "false")
+
+    def update_check_due(self) -> bool:
+        try:
+            last = float(self._get("last_update_check", 0))
+        except (TypeError, ValueError):
+            last = 0.0
+        return self.check_updates and abs(time.time() - last) > 86400
+
+    def update_checked(self) -> None:
+        self.settings.setValue("last_update_check", time.time())
 
     def custom_folders(self) -> list[str]:
         v = self._get("custom_folders", [])

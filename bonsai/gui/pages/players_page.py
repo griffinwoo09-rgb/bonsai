@@ -14,7 +14,7 @@ from ...core.players import (EQUIPMENT_SLOTS, GAME_MODES, PlayerData, enchantmen
                              item_label, make_item, set_item_count)
 from .. import icons, theme
 from ..nbt_editor import SnbtDialog
-from ..widgets import Banner, Card, FormDialog, button, confirm, error, label
+from ..widgets import FormDialog, Note, Section, button, confirm, error, label
 from .common import Page
 
 
@@ -47,7 +47,7 @@ class SlotButton(QPushButton):
             self.setText(self.caption)
             self.setToolTip(f"Empty {self.caption.lower() or 'slot'} – click to add an item")
             self.setStyleSheet(f"QPushButton {{ background: {th.field}; border: 1px solid {th.border}; "
-                               f"border-radius: 2px; padding: 0px; color: {th.faint}; font-size: 7pt; }}"
+                               f"border-radius: 6px; padding: 0px; min-height: 44px; max-height: 44px; color: {th.faint}; font-size: 7pt; }}"
                                f"QPushButton:hover {{ border-color: {th.accent}; }}")
             return
         iid = item_id(item)
@@ -58,14 +58,14 @@ class SlotButton(QPushButton):
         ench = enchantment_summary(item)
         tip = f"<b>{item_label(item)}</b><br>{iid} × {n}"
         if ench:
-            tip += f"<br><span style='color:#a98cff'>{ench}</span>"
+            tip += f"<br><span style='color:{th.enchanted}'>{ench}</span>"
         comps = item.get("components")
         if comps is not None and len(comps):
             tip += f"<br><span style='color:{th.muted}'>{len(comps)} component(s)</span>"
         self.setToolTip(tip)
-        border = "#a98cff" if ench else col.darker(140).name()
+        border = th.enchanted if ench else col.darker(140).name()
         self.setStyleSheet(f"QPushButton {{ background: {col.name()}; color: {text_col}; border: 2px solid {border}; "
-                           f"border-radius: 2px; padding: 0px; font-weight: 700; font-size: 8pt; }}"
+                           f"border-radius: 6px; padding: 0px; min-height: 44px; max-height: 44px; font-weight: 700; font-size: 8pt; }}"
                            f"QPushButton:hover {{ border-color: {th.accent}; }}")
 
 
@@ -135,16 +135,17 @@ class ItemDialog(FormDialog):
 
 class PlayersPage(Page):
     def __init__(self, state):
-        super().__init__(state, scroll=False)
+        super().__init__(state, "Players", scroll=False)
         self.b_nbt = button("Open in NBT editor", slot=self._open_nbt)
         self.b_revert = button("Revert", slot=self._revert)
         self.b_save = button("Save", kind="primary", slot=self.save)
         for b in (self.b_nbt, self.b_revert, self.b_save):
             self.add_action(b)
         body = QHBoxLayout()
-        body.setSpacing(6)
+        body.setSpacing(4)
         self.list = QListWidget()
-        self.list.setFixedWidth(210)
+        self.list.setFixedWidth(180)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setIconSize(QSize(16, 16))
         self.list.currentRowChanged.connect(self._select)
         body.addWidget(self.list)
@@ -157,16 +158,17 @@ class PlayersPage(Page):
         dl = QVBoxLayout(detail)
         dl.setContentsMargins(0, 0, 4, 0)
         dl.setSpacing(4)
-        self.banner = Banner("warning", "")
+        self.banner = Note("warning", "")
         self.banner.hide()
         dl.addWidget(self.banner)
         self.who = label("", "Big")
         self.who.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.who.setContentsMargins(18, 4, 18, 0)
         dl.addWidget(self.who)
         row = QHBoxLayout()
         row.setSpacing(0)
 
-        st = Card("Status")
+        st = Section("Status")
         g = QGridLayout()
         g.setHorizontalSpacing(12)
         g.setVerticalSpacing(8)
@@ -203,7 +205,7 @@ class PlayersPage(Page):
         st.add(button("Heal & feed", slot=self._heal))
         row.addWidget(st, 1)
 
-        pos = Card("Position")
+        pos = Section("Position")
         pg = QGridLayout()
         pg.setHorizontalSpacing(12)
         pg.setVerticalSpacing(8)
@@ -222,7 +224,7 @@ class PlayersPage(Page):
         row.addWidget(pos, 1)
         dl.addLayout(row)
 
-        inv = Card("Inventory  ·  click a slot to edit it")
+        inv = Section("Inventory")
         self.inv_tabs = QTabWidget()
         main = QWidget()
         ml = QHBoxLayout(main)

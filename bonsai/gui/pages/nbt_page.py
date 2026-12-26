@@ -22,6 +22,7 @@ class NbtPage(QWidget):
     def __init__(self, state):
         super().__init__()
         self.setObjectName("Page")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.state = state
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -31,10 +32,10 @@ class NbtPage(QWidget):
         # ---- browser
         left = QWidget()
         ll = QVBoxLayout(left)
-        ll.setContentsMargins(6, 4, 4, 4)
+        ll.setContentsMargins(14, 12, 10, 12)
         ll.setSpacing(8)
         head = QHBoxLayout()
-        head.addWidget(label("FILES", "SectionTitle"), 1)
+        head.addWidget(label("Files", "SectionTitle"), 1)
         head.addWidget(tool_button("target", "Open the chunk at given coordinates…", self._open_coords))
         head.addWidget(tool_button("file", "Open any NBT file…", self._open_file_dialog))
         head.addWidget(tool_button("refresh", "Refresh the list", self.rebuild))
@@ -46,12 +47,13 @@ class NbtPage(QWidget):
         self.tree.itemActivated.connect(self._activate)
         self.tree.itemDoubleClicked.connect(self._activate)
         ll.addWidget(self.tree, 1)
+        left.setMinimumWidth(190)
         split.addWidget(left)
 
         # ---- editors
         right = QWidget()
         rl = QVBoxLayout(right)
-        rl.setContentsMargins(4, 4, 4, 4)
+        rl.setContentsMargins(10, 8, 12, 12)
         self.tabs = QTabWidget()
         self.tabs.setTabsClosable(True)
         self.tabs.setMovable(True)
@@ -64,7 +66,7 @@ class NbtPage(QWidget):
         split.addWidget(right)
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
-        split.setSizes([260, 1000])
+        split.setSizes([300, 1000])
         self.extra_files: list[str] = []
         state.world_changed.connect(self._world_changed)
         state.world_modified.connect(lambda w: self.rebuild() if w in ("all", "players") or w.startswith("regions") else None)
