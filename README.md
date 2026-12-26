@@ -3,7 +3,7 @@
 Bonsai shrinks and edits Minecraft: Java Edition worlds. It finds the land nobody used, shows it to you in red, and
 deletes it once you agree. It works with **Java Edition 1.2.1 – 26.4.1** on Windows, and it's free.
 
-![The map with unused chunks in red, and how much space deleting them would free](site/img/prune.png)
+![The map with unused chunks in red](site/img/app-preview.webp)
 
 ## Download
 
@@ -65,7 +65,8 @@ python -m pytest tests                              # tests; set BONSAI_TEST_WOR
 powershell -ExecutionPolicy Bypass -File build.ps1  # build into dist\; the installer needs Inno Setup 6
 ```
 
-The website is the static page in `site`.
+The website is the static page in `site`. After committing a change to it, publish it with
+`git subtree push --prefix site origin gh-pages`.
 
 ## Licence
 

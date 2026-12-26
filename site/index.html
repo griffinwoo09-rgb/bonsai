@@ -2,134 +2,119 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Bonsai world pruner</title>
+<title>Bonsai: prune your Minecraft world</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Bonsai is a free Windows app that shrinks and edits Minecraft: Java Edition worlds. See what will go before it goes, with a full backup first.">
-<meta property="og:title" content="Bonsai: prune your Minecraft world">
-<meta property="og:description" content="Delete the land nobody used, keep everything you built. Free for Windows.">
-<meta property="og:image" content="https://griffinwoo09-rgb.github.io/bonsai/img/prune.png">
+<meta name="description" content="Bonsai finds the chunks nobody used in a Minecraft: Java Edition world, shows you exactly which ones, and removes them. Full backup first. Free for Windows.">
+<meta name="theme-color" content="#5aa7ec">
+<meta property="og:title" content="Your world is bigger than you need">
+<meta property="og:description" content="Bonsai removes the chunks nobody used from your Minecraft world. Free for Windows.">
+<meta property="og:image" content="https://griffinwoo09-rgb.github.io/bonsai/img/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="img/logo.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400..700&display=swap">
-<style>
-:root{color-scheme:light;--forest:#1d3a28;--deep:#14231a;--moss:#8fce99;--clay:#e39a70;--lichen:#e7efdf;--ink:#17261c;--soft:#48594d}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--lichen);color:var(--ink);font:17px/1.6 "Familjen Grotesk","Segoe UI",system-ui,sans-serif;overflow-x:clip}
-h1,h2,h3{line-height:1.08;margin:0;font-weight:600;letter-spacing:-.02em;text-wrap:balance}
-h1{font-size:clamp(38px,5.4vw,68px)}h2{font-size:clamp(30px,3.6vw,46px)}h3{font-size:22px;letter-spacing:-.01em}
-p{margin:0;max-width:62ch;text-wrap:pretty}a{color:inherit;text-underline-offset:3px}
-img,canvas{display:block;max-width:100%}
-.in{max-width:1240px;margin:auto;padding-inline:max(5vw,18px)}
-:focus-visible{outline:3px solid var(--clay);outline-offset:3px;border-radius:4px}
-.btn{display:inline-flex;align-items:center;min-height:50px;padding:0 24px;border:0;border-radius:8px;background:var(--moss);color:#0f1a12;font-family:inherit;font-size:17px;font-weight:600;line-height:1;text-decoration:none;cursor:pointer}
-.btn:hover{background:#a6dbae}.btn:active{transform:translateY(1px)}
-.hero{background:var(--forest);color:#f1f6ec}
-nav{display:flex;gap:26px;align-items:center;padding-block:20px}
-nav a{text-decoration:none;min-height:44px;display:flex;align-items:center}nav a:hover{text-decoration:underline}
-.brand{font-weight:700;font-size:21px;gap:10px;margin-right:auto}
-.hero .grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(28px,5vw,80px);align-items:center;padding-block:clamp(16px,3vw,44px) clamp(40px,6vw,88px)}
-.hero p{margin-block:22px 30px;font-size:19px;color:#d3e0cf;max-width:44ch}
-.small{font-size:15px;color:#b9cbb7;margin-top:14px;display:block}
-.map{margin:0;background:var(--deep);border-radius:10px;overflow:hidden}
-.map .pic{position:relative;aspect-ratio:1280/1328;max-height:620px;width:100%}
-.map img,.map canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;image-rendering:pixelated}
-#red{opacity:.62;transition:opacity .5s}#gone{opacity:0;transition:opacity .7s}
-.done #gone{opacity:1}.done #red{opacity:0}
-figcaption{display:flex;gap:18px;align-items:center;justify-content:space-between;padding:16px 18px 16px 22px;min-height:84px}
-#say{font-size:17px;line-height:1.35}
-.btn.cut{background:var(--clay);color:#241107;flex:none}.btn.cut:hover{background:#efae89}
-section{padding-block:clamp(56px,8vw,112px)}
-.lead{font-size:20px;color:var(--soft);margin-top:18px}
-.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(24px,4vw,56px);margin:44px 0 0;padding:0;list-style:none;counter-reset:s}
-.steps p,.more p{color:var(--soft);margin-top:10px}
-.shot{border-radius:10px;width:100%;height:auto;margin-top:clamp(36px,5vw,64px)}
-.pair{background:#fff}
-.row{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:clamp(24px,5vw,72px);align-items:center}
-.row+.row{margin-top:clamp(56px,8vw,104px)}
-.row .shot{margin:0}
-.row p{color:var(--soft);margin-top:16px}
-.more{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px clamp(32px,6vw,96px);margin-top:44px}
-.end{background:var(--forest);color:#f1f6ec}.end p{color:#d3e0cf;margin-block:18px 28px}
-.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 28px;margin:0}.facts dt{color:#b9cbb7}.facts dd{margin:0}
-.end .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(32px,6vw,96px)}
-footer{background:var(--deep);color:#b9cbb7;font-size:15px;padding-block:28px}
-footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-between}
-@media(max-width:820px){.hero .grid,.steps,.row,.more,.end .grid{grid-template-columns:minmax(0,1fr)}nav .opt{display:none}.map .pic{max-height:none}}
-@media(max-width:460px){figcaption{flex-direction:column;align-items:stretch}.btn{justify-content:center}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
-</style>
+<link rel="preload" href="fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
-<header class="hero"><div class="in">
+<canvas id="ground" aria-hidden="true"></canvas>
+
+<header class="sky" id="top">
+<div class="ridge far"></div><div class="ridge mid"></div><div class="ridge near"></div>
+<div class="in">
 <nav aria-label="Main">
-<a class="brand" href="#top" id="top"><img src="img/logo.svg" width="34" height="34" alt="">Bonsai</a>
-<a class="opt" href="#how">How it works</a><a class="opt" href="#features">Features</a>
+<a href="#top"><img src="img/logo.svg" width="44" height="44" alt="">Bonsai</a>
+<a class="opt" href="#how">How it works</a>
+<a class="opt" href="#server">For servers</a>
 <a href="https://github.com/griffinwoo09-rgb/bonsai">Source code</a>
 </nav>
-<div class="grid">
-<div>
-<h1>Prune your Minecraft world</h1>
-<p>Every place you fly past is saved forever. Bonsai finds the land nobody used, shows it to you in red, and clears it out. You decide what always stays.</p>
+<h1>Your world is bigger than you need</h1>
+<p>Minecraft saves every chunk anyone flies past. Bonsai finds the ones nobody used, shows you exactly which, and clears them out.</p>
 <a class="btn" href="https://github.com/griffinwoo09-rgb/bonsai/releases/latest">Download for Windows</a>
-<span class="small">Free and open source. Java Edition 1.2.1 to 26.4.1.</span>
+<small>Free and open source. Java Edition 1.2.1 to 26.4.1.</small>
 </div>
-<figure class="map" id="map">
-<div class="pic"><img src="img/map.jpg" width="1280" height="1328" alt="Map of a Minecraft world with snowfields, a cherry grove and a river. Everything except the area around spawn is marked red."><canvas id="gone" aria-hidden="true"></canvas><canvas id="red" aria-hidden="true"></canvas></div>
-<figcaption><span id="say" role="status">Red land was visited for under 5 minutes.</span><button class="btn cut" id="cut" type="button">Prune it</button></figcaption>
-</figure>
-</div></div></header>
+</header>
 
 <main>
+<section class="try" id="try"><div class="in" data-cave="2">
+<div class="words">
+<h2>Drop the land nobody used</h2>
+<p class="lead">This is a real world. The red chunks are the ones Bonsai would delete.</p>
+</div>
+<div class="stage" tabindex="0" role="img" aria-label="3D model of a Minecraft world. A forest around a river bend is in its normal colours and the land around it is red. Arrow keys turn it.">
+<img class="after" src="img/world-still-pruned.webp" width="1200" height="894" alt=""><img class="before" src="img/world-still.webp" width="1200" height="894" alt="">
+<canvas></canvas>
+</div>
+<div class="bar">
+<div><b id="chunks">9,750</b><span>chunks</span></div>
+<div><b id="size">82.0 MB</b><span>on disk</span></div>
+<button class="btn red" id="prune" type="button" hidden>Prune this world</button>
+</div>
+<p class="hint"><span id="said" role="status"></span> The numbers are for the whole world; the model shows its middle.</p>
+</div></section>
+
 <section id="how"><div class="in">
-<h2>You see it before it happens</h2>
-<p class="lead">Minecraft keeps track of how long players spend near each chunk. Bonsai uses that to tell your base from the hills you crossed once.</p>
+<div data-cave="1">
+<h2>Nothing goes until you’ve seen it</h2>
+<p>Minecraft records how long players spend near each chunk. That tells your builds apart from the hills someone crossed once.</p>
+</div>
 <ol class="steps">
-<li><h3>Choose what counts as unused</h3><p>Set a time limit, then always keep the land around spawn, players, and blocks such as chests and furnaces.</p></li>
-<li><h3>Check the red area</h3><p>The map shows exactly which chunks would go and how much space you get back. Nothing has changed yet.</p></li>
-<li><h3>Delete, or change your mind</h3><p>Bonsai zips the whole world first. If you regret it, restore the backup with one click.</p></li>
+<li data-cave="1"><div><h3>Set the rules</h3><p>Pick how much visiting counts as used. Then choose what always stays: spawn, players, a border, and any chunk with chests, furnaces or other blocks people place.</p></div>
+<img class="shot pad" src="img/app-rules.png" width="700" height="440" loading="lazy" alt="Bonsai’s prune rules: visited less than 5 minutes, always keep around spawn, around players and player-made blocks."></li>
+<li data-cave="1"><div><h3>Check the red</h3><p>Everything marked red would be deleted, on a map of your actual world. Zoom in on anything you’re unsure about. Your files are still untouched.</p></div>
+<img class="shot" src="img/app-preview.webp" width="1204" height="900" loading="lazy" alt="Bonsai’s map. The land around spawn keeps its colours and everything outside it is red."></li>
+<li data-cave="1"><div><h3>Delete, with a way back</h3><p>Bonsai zips the whole world first, unless you turn that off. If you change your mind, restore the backup. If someone visits deleted land, it grows back from the seed.</p></div>
+<img class="shot pad" src="img/app-result.png" width="700" height="468" loading="lazy" alt="71.8 MB would be freed by deleting 9,091 of 9,750 chunks, with a delete button below."></li>
 </ol>
-<img class="shot" src="img/prune.png" width="1920" height="1140" loading="lazy" alt="Bonsai's map screen. The side panel says 71.8 MB would be freed by deleting 9,091 of 9,750 chunks.">
 </div></section>
 
-<section class="pair" id="features"><div class="in">
-<div class="row"><div><h2>Find the worlds eating your disk</h2><p>Bonsai finds worlds from the Minecraft Launcher, Prism, CurseForge, Modrinth and other launchers, and puts their sizes side by side.</p></div><img class="shot" src="img/worlds.png" width="1920" height="1140" loading="lazy" alt="List of four worlds with a bar showing the size of each."></div>
-<div class="row"><div><h2>Carry a build to another world</h2><p>Select an area, copy it, open another world and paste. Terrain, chests, mobs and villager data come along, at the same coordinates.</p></div><img class="shot" src="img/copy.png" width="1920" height="1140" loading="lazy" alt="Another world is open, with 221 copied chunks ready to paste."></div>
-<div class="row"><div><h2>Check a world that acts up</h2><p>One scan finds chunks Minecraft can’t read, leftover files, and spots so full of mobs that they lag. Each finding has a next step beside it.</p></div><img class="shot" src="img/health.png" width="1920" height="1140" loading="lazy" alt="Health screen listing leftover data and empty region files, each with a button to remove them."></div>
+<section class="server" id="server"><div class="in" data-cave="1">
+<div>
+<h2>Using it on a server</h2>
+<p class="lead">Bonsai is a Windows app that works on the world folder. There is no plugin to install, and it never connects to your server.</p>
+</div>
+<ol>
+<li><h3>Stop the server</h3><p>Bonsai won’t change a world that is still open.</p></li>
+<li><h3>Copy the world folder to a Windows PC</h3><p>Leave the original where it is until you’re happy with the result.</p></li>
+<li><h3>Prune the copy</h3><p>Preview it, check the red, then delete.</p></li>
+<li><h3>Put it back and start up</h3><p>What you kept is where it was, and every backup has less to copy.</p></li>
+</ol>
 </div></section>
 
-<section><div class="in">
-<h2>And the rest of the toolbox</h2>
-<div class="more">
-<div><h3>Edit players</h3><p>Change health, position, game mode, inventory and ender chest, for everyone who has joined.</p></div>
-<div><h3>Change world settings</h3><p>Seed, spawn, difficulty, weather, time and every game rule, without commands.</p></div>
-<div><h3>Save the map as a picture</h3><p>Export a whole dimension or just your base as a PNG, one pixel per block when it fits.</p></div>
-<div><h3>Edit any NBT value</h3><p>Open world files, single chunks or schematics in a proper tree editor with search and undo.</p></div>
-<div><h3>Swap blocks and biomes</h3><p>Replace one block with another, or change the biome, across a selection or a dimension.</p></div>
-<div><h3>Clear out entities</h3><p>Count what lives in an area and remove the types you choose. Named mobs and pets are kept by default.</p></div>
-</div></div></section>
+<section class="kit" id="more"><div class="in">
+<div class="top" data-cave="1">
+<div><h2>See which world is the big one</h2><p>Every world on the computer, with its size beside it. Bonsai finds the Minecraft Launcher, Prism, CurseForge, Modrinth and more, and you can add any other folder.</p></div>
+<img class="shot" src="img/app-worlds.png" width="1480" height="552" loading="lazy" alt="Four worlds listed from largest to smallest, 146.9 MB down to 20.7 MB.">
+</div>
+<div class="two">
+<div data-cave="1"><img class="shot" src="img/app-health.png" width="1572" height="364" loading="lazy" alt="Health check results: one chunk with leftover data and 24 empty region files, each with a button to remove them.">
+<h3>Find what’s broken</h3><p>One check finds chunks that can’t be read, leftover files, and chunks so full of mobs that they may lag. Each result has its next step beside it.</p></div>
+<div data-cave="1"><img class="shot pad" src="img/app-copy.png" width="700" height="362" loading="lazy" alt="195 chunks copied from the world Hollow Creek, with a button to paste them here.">
+<h3>Move a build to a new season</h3><p>Copy an area into another world at the same coordinates, with its chests and mobs.</p></div>
+</div>
+<p class="also" data-cave="1"><b>Also in Bonsai:</b> edit players and their inventories, game rules, seed, spawn and any NBT value. Swap blocks and biomes. Clear out entities. Save the map as a picture.</p>
+</div></section>
+
+<section class="bottom" id="get"><div class="in" data-cave="1">
+<div>
+<h2>You’ve hit bedrock</h2>
+<p class="lead">Try it on a copy of your world and see how much of it is red.</p>
+<a class="btn" href="https://github.com/griffinwoo09-rgb/bonsai/releases/latest">Download for Windows</a>
+</div>
+<dl>
+<dt>Price</dt><dd>Free. No ads, no account.</dd>
+<dt>Needs</dt><dd>64-bit Windows and a Java Edition world. Bedrock Edition worlds don’t work.</dd>
+<dt>Privacy</dt><dd>Your worlds stay on your computer. Bonsai checks once a day for a new version, and you can turn that off.</dd>
+<dt>First start</dt><dd>Windows may warn that it doesn’t know the app. Choose “More info”, then “Run anyway”.</dd>
+</dl>
+</div></section>
 </main>
 
-<section class="end"><div class="in grid">
-<div><h2>Give your world some room</h2><p>Close the world in Minecraft, open it in Bonsai, and see what it finds.</p><a class="btn" href="https://github.com/griffinwoo09-rgb/bonsai/releases/latest">Download for Windows</a></div>
-<dl class="facts">
-<dt>Price</dt><dd>Free, with no ads and no account</dd>
-<dt>Privacy</dt><dd>Your worlds stay on your computer. A daily check for new versions is the only thing sent, and you can turn it off.</dd>
-<dt>Safety</dt><dd>Full backup before every change by default. Worlds open in Minecraft can’t be changed.</dd>
-<dt>First start</dt><dd>Windows may warn about an app it doesn’t know yet. Choose “More info”, then “Run anyway”.</dd>
-</dl></div></section>
 <footer><div class="in"><span>Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</span><a href="https://github.com/griffinwoo09-rgb/bonsai/issues">Report a problem</a></div></footer>
-<script>
-{
-// Which chunks Bonsai would delete in this world, as run lengths (delete, keep, delete, ...), row by row.
-const W=80,H=83,runs=[2504,25,55,25,55,25,55,25,55,25,55,25,55,27,53,27,53,27,53,27,53,27,53,27,53,27,53,27,53,27,53,27,53,27,53,27,53,27,53,27,53,27,53,27,53,27,53,25,55,25,2191];
-const paint=(id,color)=>{const c=document.getElementById(id);c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle=color;let i=0,on=true;
-for(const n of runs){if(on)for(let k=i;k<i+n;k++)x.fillRect(k%W,k/W|0,1,1);i+=n;on=!on}};
-paint('red','#d9503f');paint('gone','#14231a');
-const map=document.getElementById('map'),say=document.getElementById('say'),cut=document.getElementById('cut');
-cut.onclick=()=>{const done=map.classList.toggle('done');
-say.textContent=done?'71.8 MB smaller, 93% of chunks gone. Your base is still there.':'Red land was visited for under 5 minutes.';
-cut.textContent=done?'Restore it':'Prune it'};
-}
-</script>
+
+<nav class="depth" aria-label="Depth">
+<output>Y 64</output>
+<a href="#top">Surface</a><a href="#try">Try it</a><a href="#how">How</a><a href="#server">Servers</a><a href="#more">More</a><a href="#get">Bedrock</a>
+</nav>
+<script src="ground.js?v=2"></script>
+<script src="world.js?v=2"></script>
 </body>
 </html>

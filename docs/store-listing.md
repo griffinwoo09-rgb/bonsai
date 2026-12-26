@@ -45,9 +45,10 @@ Minecraft, world editor, map viewer, chunk pruning, NBT editor, tool, utility, W
 
 ## Pictures
 
-In this order, all 1920 × 1140, from `site/img`:
+From `site/img`:
 
-1. `prune.png`: "Red chunks were hardly visited. Nothing is deleted until you say so."
-2. `worlds.png`: "See which worlds take the most space."
-3. `copy.png`: "Copy an area here, paste it in another world."
-4. `health.png`: "Find problems, with a fix beside each one."
+1. `share.jpg`: "Your world is bigger than you need."
+2. `app-preview.png`: "Red chunks were hardly visited. Nothing is deleted until you say so."
+3. `app-result.png`: "See what you get back before you delete."
+4. `app-worlds.png`: "See which worlds take the most space."
+5. `app-health.png`: "Find problems, with a fix beside each one."

@@ -16,3 +16,6 @@ want (see [README](README.md#building-from-source)). The LGPL text is at https:/
 
 Minecraft is a trademark of Mojang. Bonsai includes average block colours and item names, but no game textures or
 code. Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.
+
+The website also uses two fonts, Archivo and Jersey 10, both under the SIL Open Font License 1.1
+(https://openfontlicense.org), from https://github.com/google/fonts.
