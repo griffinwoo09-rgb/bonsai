@@ -9,7 +9,7 @@ import numpy as np
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
-                               QHeaderView, QLabel, QMenu, QPlainTextEdit, QProgressBar, QScrollArea,
+                               QHeaderView, QLabel, QMenu, QPlainTextEdit, QProgressBar, QScrollArea, QSizePolicy,
                                QSpinBox, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ...core import chunk as chunkmod
@@ -133,6 +133,7 @@ class MapPage(QWidget):
         foot.setContentsMargins(14, 5, 14, 5)
         self.coords = label("", "Muted")
         self.coords.setTextFormat(Qt.TextFormat.RichText)
+        self.coords.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # never widens the page
         foot.addWidget(self.coords, 1)
         self.load_label = label("", "Faint")
         foot.addWidget(self.load_label)
@@ -520,6 +521,9 @@ class MapPage(QWidget):
         bx, bz = info.get("block", (0, 0))
         cx, cz = info["chunk"]
         parts = [f"x {bx}  z {bz}", f"chunk {cx}, {cz}"]
+        n = self.canvas.cell_chunks()
+        if self.canvas.tool == "select":
+            parts.insert(0, f"click selects <b>{n} × {n}</b> chunks" if n > 1 else "click selects <b>1</b> chunk")
         if not info.get("loaded"):
             parts.append("reading…")
         elif not info["present"]:
@@ -547,8 +551,8 @@ class MapPage(QWidget):
         present = self.canvas.present_chunks()
         existing = len(sel & present) if present else len(sel)
         self.sel_label.setText(f"<b>{num(existing)}</b> chunk{'s' if existing != 1 else ''} selected" if sel else
-                               "Click or drag on the map to select chunks. Zoom out to select bigger areas "
-                               "with one click; right-drag to move around.")
+                               "Click or drag on the map to select chunks. The farther you zoom out, the more "
+                               "one click selects. Right-drag to move around.")
         self.sel_label.setObjectName("" if sel else "Muted")
         self.sel_label.style().polish(self.sel_label)
         self.b_delete.setEnabled(bool(sel) and dim is not None)

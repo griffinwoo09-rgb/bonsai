@@ -91,3 +91,31 @@ def test_export_writes_picture(win, tmp_path, monkeypatch):
     win.pages["map"].export_image()
     wait(out.exists)
     assert QImage(str(out)).width() == 16
+
+
+def test_one_click_selects_more_the_farther_you_zoom_out(win, tmp_path):
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent, QWheelEvent
+    w = make_world(tmp_path, "w", region={(0, 0): {0: terrain(0, 0)}})
+    win.state.open_world(w.path)
+    canvas = win.pages["map"].canvas
+    canvas.resize(800, 600)
+    pos, no = QPointF(400, 300), Qt.KeyboardModifier.NoModifier
+    left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+
+    def click():
+        canvas.mousePressEvent(QMouseEvent(QMouseEvent.Type.MouseButtonPress, pos, pos, left, left, no))
+        canvas.mouseReleaseEvent(QMouseEvent(QMouseEvent.Type.MouseButtonRelease, pos, pos, left, none, no))
+    canvas.center_on(8, 8, 4.0)
+    sizes = []
+    for _ in range(30):                               # scroll from close up to as far out as the map goes
+        click()
+        side = canvas.cell_chunks()
+        assert len(canvas.selection) == side * side
+        assert f"{side} × {side}" in win.pages["map"].coords.text() or not sizes or side == 1
+        sizes.append(side)
+        click()                                       # the same square again deselects it
+        assert not canvas.selection
+        canvas.wheelEvent(QWheelEvent(pos, pos, QPoint(), QPoint(0, -120), none, no, Qt.ScrollPhase.NoScrollPhase,
+                                      False))
+    assert sizes == sorted(sizes) and sorted(set(sizes)) == [1, 2, 4, 8, 16, 32, 64]

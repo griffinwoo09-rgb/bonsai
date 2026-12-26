@@ -307,9 +307,9 @@ class MapCanvas(QWidget):
         return math.floor(x) >> 4, math.floor(z) >> 4
 
     def cell_chunks(self) -> int:
-        """Side of the grid cell (in chunks) at this zoom: the smallest power of two >= 10 px on screen."""
+        """Side of the grid cell (in chunks) at this zoom: the smallest power of two >= 24 px on screen."""
         n = 1
-        while n * 16 * self.scale < 10 and n < 32:
+        while n * 16 * self.scale < 24:
             n *= 2
         return n
 
@@ -533,7 +533,7 @@ class MapCanvas(QWidget):
             cx, cz = self._hover_chunk
             tl = self.world_to_screen(cx // n * n * 16, cz // n * n * 16)
             p.setPen(QPen(QColor(255, 255, 255, 200), 1.5))
-            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setBrush(QColor(255, 255, 255, 45) if self.tool == "select" else Qt.BrushStyle.NoBrush)
             p.drawRect(QRectF(tl.x(), tl.y(), n * 16 * self.scale, n * 16 * self.scale))
         if self._drag_rect is not None:
             col = QColor(th.map_delete if self._drag_mode == "remove" else th.map_select)
@@ -638,6 +638,8 @@ class MapCanvas(QWidget):
         steps = ev.angleDelta().y() / 120
         if steps:
             self.zoom_by(1.25 ** steps, ev.position())
+            self._hover_chunk = self.chunk_at(ev.position())
+            self.hover.emit(self.chunk_info(self._hover_chunk, ev.position()))  # the square under the mouse grew
 
     def mousePressEvent(self, ev) -> None:
         self._press_pos = ev.position()
